@@ -21,6 +21,23 @@ class StatusBarSettingsTest(unittest.TestCase):
         self.assertEqual(storage.get_status_bar_fields(), ("work_hours", "quota_reset"))
         self.assertTrue((self.root / storage._LOCAL_SETTINGS_DB_FILENAME).is_file())
 
+    def test_existing_selection_puts_the_new_field_last(self):
+        storage._store_local_settings({"status_bar_show_work_hours": 0, "status_bar_show_quota_reset": 0})
+        self.assertEqual(storage.get_status_bar_settings(), (
+            storage.STATUS_BAR_FIELDS, ("tokens", "quota_remaining", "tps", "antigravity_tokens"),
+        ))
+
+    def test_custom_order_persists_when_fields_are_hidden_and_restored(self):
+        order = storage.STATUS_BAR_FIELDS[::-1]
+        self.assertEqual(storage.set_status_bar_order(order), order)
+        self.assertEqual(storage.set_status_bar_fields(["tokens", "quota_reset"]), ("quota_reset", "tokens"))
+        self.assertEqual(storage.get_status_bar_settings(), (order, ("quota_reset", "tokens")))
+        self.assertEqual(storage.set_status_bar_fields(storage.STATUS_BAR_FIELDS), order)
+        self.assertEqual(storage.get_status_bar_settings(), (order, order))
+        with self.assertRaises(ValueError):
+            storage.set_status_bar_order(order[1:])
+        self.assertEqual(storage.get_status_bar_settings(), (order, order))
+
     def test_empty_selection_is_preserved_and_all_fields_can_be_restored(self):
         self.assertEqual(storage.set_status_bar_fields([]), ())
         self.assertEqual(storage.get_status_bar_fields(), ())
@@ -47,6 +64,7 @@ class StatusBarSettingsTest(unittest.TestCase):
         ):
             storage.set_token_display_range(20, 80)
             storage.set_status_bar_fields(["tokens"])
+            storage.set_status_bar_order(storage.STATUS_BAR_FIELDS[::-1])
             storage.set_icloud_sync_enabled(True)
             self.assertEqual(storage.get_status_bar_fields(), ("tokens",))
             self.assertEqual(storage.get_token_display_range(), (20, 80))

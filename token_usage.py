@@ -18,6 +18,7 @@ DEFAULT_ANTIGRAVITY_ROOTS = tuple(
     Path.home() / ".gemini" / name for name in ("antigravity", "antigravity-cli", "antigravity-ide")
 )
 CACHE_VERSION = f"token_usage_v10_antigravity_day_start_{DAY_START_HOUR}"
+ANTIGRAVITY_DEDUP_PREFIX = "antigravity:"
 _UNKNOWN_PROJECT = "unknown"
 _ANTIGRAVITY_TRANSCRIPTS = ("transcript.jsonl", "transcript_full.jsonl")
 
@@ -287,7 +288,7 @@ def scan_token_file(
                     delta = sum(
                         max(0, _json_int(obj, key)) for key in ("input_tokens", "cache_read_tokens", "output_tokens")
                     )
-                    dedup_key = "antigravity:" + digest.hexdigest()[:32]
+                    dedup_key = ANTIGRAVITY_DEDUP_PREFIX + digest.hexdigest()[:32]
                     event_project = project
                 else:
                     payload = obj.get("payload")

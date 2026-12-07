@@ -88,39 +88,43 @@ class StatusTitleTest(unittest.TestCase):
         self.assertNotEqual(rows[0][0], rows[1][0])
         self.assertEqual(rows[1][1], "Same title [222222] · 0.0 TPS")
 
-    def test_all_visibility_combinations_keep_order_and_reset_details_together(self):
+    def test_all_visibility_combinations_follow_custom_order(self):
         now = datetime(2026, 7, 26, 14, 30)
         storage = Mock()
         storage.get_activity_seconds_for_date.return_value = list(range(150))
-        storage.get_token_usage_by_date_range.return_value = {"2026-07-26": [250]}
-        expected_parts = ("1.5h", "250", "82%", "2d20h(40%)", "-- TPS")
+        storage.get_daily_token_totals.return_value = (250, 60)
+        expected_parts = ("1.5h", "250", "82%", "2d20h(40%)", "-- TPS", "Antigravity 60")
         for count in range(len(main.STATUS_BAR_FIELDS) + 1):
             for indices in combinations(range(len(main.STATUS_BAR_FIELDS)), count):
                 fields = [main.STATUS_BAR_FIELDS[index] for index in reversed(indices)]
                 with self.subTest(fields=fields):
                     self.assertEqual(
                         main._build_status_title(now, storage, str, lambda _: "82% · 2d20h(40%)", fields),
-                        " · ".join(expected_parts[index] for index in indices),
+                        " · ".join(expected_parts[index] for index in reversed(indices)),
                     )
 
-    def test_visibility_changes_reuse_last_snapshot_without_querying_data(self):
+    def test_visibility_and_order_changes_reuse_last_snapshot_without_querying_data(self):
         storage = Mock()
         storage.get_activity_seconds_for_date.return_value = list(range(100))
-        storage.get_token_usage_by_date_range.return_value = {"2026-07-26": [250]}
+        storage.get_daily_token_totals.return_value = (250, 60)
         quota = Mock(return_value="82% · 2d20h(40%)")
         parts = main._build_status_parts(datetime(2026, 7, 26, 14, 30), storage, str, quota)
 
         self.assertEqual(main._format_status_title(parts, ("quota_reset",)), "2d20h(40%)")
         self.assertEqual(main._format_status_title(parts, ()), "")
-        self.assertEqual(main._format_status_title(parts, main.STATUS_BAR_FIELDS), "1.0h · 250 · 82% · 2d20h(40%) · -- TPS")
+        self.assertEqual(
+            main._format_status_title(parts, main.STATUS_BAR_FIELDS),
+            "1.0h · 250 · 82% · 2d20h(40%) · -- TPS · Antigravity 60",
+        )
+        self.assertEqual(main._format_status_title(parts, ("antigravity_tokens", "tokens")), "Antigravity 60 · 250")
         self.assertEqual(storage.get_activity_seconds_for_date.call_count, 1)
-        self.assertEqual(storage.get_token_usage_by_date_range.call_count, 1)
+        self.assertEqual(storage.get_daily_token_totals.call_count, 1)
         quota.assert_called_once()
 
     def test_quota_failure_placeholders_follow_visibility_settings(self):
         storage = Mock()
         storage.get_activity_seconds_for_date.return_value = []
-        storage.get_token_usage_by_date_range.return_value = {}
+        storage.get_daily_token_totals.return_value = (0, 0)
         quota = Mock(side_effect=RuntimeError("quota unavailable"))
         for fields, expected in [
             (("quota_remaining",), "--%"),
@@ -141,12 +145,15 @@ class StatusTitleTest(unittest.TestCase):
             with self.subTest(now=now):
                 storage = Mock()
                 storage.get_activity_seconds_for_date.return_value = list(range(100))
-                storage.get_token_usage_by_date_range.return_value = {str(expected_day): [250]}
+                storage.get_daily_token_totals.return_value = (250, 60)
                 quota = Mock(return_value="82% · 7d12h")
 
-                self.assertEqual(main._build_status_title(now, storage, str, quota), "1.0h · 250 · 82% · 7d12h · -- TPS")
+                self.assertEqual(
+                    main._build_status_title(now, storage, str, quota),
+                    "1.0h · 250 · 82% · 7d12h · -- TPS · Antigravity 60",
+                )
                 storage.get_activity_seconds_for_date.assert_called_once_with(expected_day)
-                storage.get_token_usage_by_date_range.assert_called_once_with(expected_day, expected_day)
+                storage.get_daily_token_totals.assert_called_once_with(expected_day)
                 quota.assert_called_once_with(now)
 
     def test_status_title_shows_today_work_hours_and_tokens(self):
@@ -158,8 +165,8 @@ class StatusTitleTest(unittest.TestCase):
                 return list(range(325))
 
             @staticmethod
-            def get_token_usage_by_date_range(_start, _end):
-                return {"2026-07-26": [500, 700]}
+            def get_daily_token_totals(_value):
+                return 1200, 400
 
         title = main._build_status_title(
             now,
@@ -168,7 +175,7 @@ class StatusTitleTest(unittest.TestCase):
             lambda _now: "82% · 7d12h",
         )
 
-        self.assertEqual(title, "3.2h · 1.2K · 82% · 7d12h · -- TPS")
+        self.assertEqual(title, "3.2h · 1.2K · 82% · 7d12h · -- TPS · Antigravity 0.4K")
 
     def test_status_title_keeps_available_metric_when_the_other_fails(self):
         now = datetime(2026, 7, 26, 14, 30)
@@ -179,8 +186,8 @@ class StatusTitleTest(unittest.TestCase):
                 raise RuntimeError("activity unavailable")
 
             @staticmethod
-            def get_token_usage_by_date_range(_start, _end):
-                return {"2026-07-26": [250]}
+            def get_daily_token_totals(_value):
+                return 250, 60
 
         class TokenUnavailableStorage:
             @staticmethod
@@ -188,16 +195,16 @@ class StatusTitleTest(unittest.TestCase):
                 return list(range(150))
 
             @staticmethod
-            def get_token_usage_by_date_range(_start, _end):
+            def get_daily_token_totals(_value):
                 raise RuntimeError("token usage unavailable")
 
         self.assertEqual(
             main._build_status_title(now, ActivityUnavailableStorage, str, lambda _now: "82% · 7d12h"),
-            "--h · 250 · 82% · 7d12h · -- TPS",
+            "--h · 250 · 82% · 7d12h · -- TPS · Antigravity 60",
         )
         self.assertEqual(
             main._build_status_title(now, TokenUnavailableStorage, str, lambda _now: "82% · 7d12h"),
-            "1.5h · -- · 82% · 7d12h · -- TPS",
+            "1.5h · -- · 82% · 7d12h · -- TPS · Antigravity --",
         )
 
     def test_status_title_keeps_local_metrics_when_quota_fails(self):
@@ -209,15 +216,15 @@ class StatusTitleTest(unittest.TestCase):
                 return list(range(150))
 
             @staticmethod
-            def get_token_usage_by_date_range(_start, _end):
-                return {"2026-07-26": [250]}
+            def get_daily_token_totals(_value):
+                return 250, 60
 
         def quota_unavailable(_now):
             raise RuntimeError("quota unavailable")
 
         self.assertEqual(
             main._build_status_title(now, Storage, str, quota_unavailable),
-            "1.5h · 250 · --% · -- · -- TPS",
+            "1.5h · 250 · --% · -- · -- TPS · Antigravity 60",
         )
 
 

@@ -90,11 +90,11 @@ The total equals the sum of displayed conversation groups' smoothed rates. Execu
 
 ## Status Bar Preferences
 
-The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Five independent checkboxes control work hours, local token totals, remaining Codex quota, the combined reset countdown/time percentage, and total live TPS. All five are visible by default; disabling all five leaves the status icon.
+The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Six checkboxes control work hours, combined token usage, remaining Codex quota, the combined reset countdown/time percentage, total live TPS, and Antigravity token usage. All six are visible by default, with Antigravity last. Each row has up and down buttons. Disabling every row leaves the status icon.
 
-`storage.py` stores these preferences as `status_bar_show_<field>` values in the existing `log/local_settings.sqlite3` database, alongside the chart display preferences. They do not access the activity database or trigger iCloud backup. Each change saves all five values in one transaction; a failed save restores the previous checkbox selection and displays an error.
+`storage.py` stores visibility as `status_bar_show_<field>` values and order as `status_bar_field_order` in `log/local_settings.sqlite3`. When a saved order is incomplete, missing fields appear at the end in their default order. A failed save restores the previous checkbox selection or order and displays an error.
 
-`main.py` retains the latest status-data snapshot and reapplies visibility immediately after a successful save. Changing checkboxes does not start another quota lookup or local token scan. The existing ten-minute refresh continues to update the snapshot, so re-enabling a field shows the latest collected value.
+`main.py` applies visibility and order to the latest status-data snapshot after a successful save. Each ten-minute refresh reads the daily combined and Antigravity totals in one query. The Antigravity total uses the event fingerprint prefix to identify its source independently of project names.
 
 ## Visualization
 

@@ -504,6 +504,19 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
 
         self.assertEqual(usage["2026-05-16"][1], 38)
 
+    def test_daily_token_totals_identify_antigravity_by_source(self):
+        desktop = Path(self.tmp.name) / "antigravity"
+        transcript = desktop / "brain/session/.system_generated/logs/transcript.jsonl"
+        transcript.parent.mkdir(parents=True)
+        timestamp = "2026-05-16T06:00:00"
+        transcript.write_text(_antigravity_step(timestamp), encoding="utf-8")
+        (self.root / "session.jsonl").write_text(
+            _session_meta_line("/tmp/Antigravity") + "\n" + _token_count_line(timestamp, 12) + "\n", encoding="utf-8",
+        )
+        with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=(desktop,)):
+            self.assertEqual(storage.get_daily_token_totals("2026-05-16"), (45, 33))
+            self.assertEqual(storage.get_daily_token_totals("2026-05-17"), (0, 0))
+
     @unittest.skipUnless(shutil.which("zstd"), "zstd is required")
     def test_compression_preserves_history_and_plain_appends_stay_incremental(self):
         history = self._write_jsonl([100, 250])

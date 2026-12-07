@@ -31,8 +31,9 @@ _TOKEN_SCALE_STRENGTH_SETTING_KEY = "token_scale_strength"
 _TOKEN_RANGE_START_SETTING_KEY = "token_range_start"
 _TOKEN_RANGE_END_SETTING_KEY = "token_range_end"
 _ICLOUD_SYNC_ENABLED_SETTING_KEY = "icloud_sync_enabled"
-STATUS_BAR_FIELDS = ("work_hours", "tokens", "quota_remaining", "quota_reset", "tps")
+STATUS_BAR_FIELDS = ("work_hours", "tokens", "quota_remaining", "quota_reset", "tps", "antigravity_tokens")
 _STATUS_BAR_SETTING_PREFIX = "status_bar_show_"
+_STATUS_BAR_ORDER_SETTING_KEY = "status_bar_field_order"
 
 
 def _ensure_log_dir():
@@ -256,24 +257,41 @@ def _store_local_settings(values):
             conn.close()
 
 
-def get_status_bar_fields():
+def get_status_bar_settings():
     settings = _load_local_settings()
-    return tuple(
-        field for field in STATUS_BAR_FIELDS
+    saved_order = settings.get(_STATUS_BAR_ORDER_SETTING_KEY, "").split(",")
+    order = tuple(dict.fromkeys(
+        field for field in (*saved_order, *STATUS_BAR_FIELDS) if field in STATUS_BAR_FIELDS
+    ))
+    visible_fields = tuple(
+        field for field in order
         if settings.get(_STATUS_BAR_SETTING_PREFIX + field, "1") != "0"
     )
+    return order, visible_fields
+
+
+def get_status_bar_fields():
+    return get_status_bar_settings()[1]
 
 
 def set_status_bar_fields(fields):
     fields = set(fields)
     if fields.difference(STATUS_BAR_FIELDS):
         raise ValueError("未知的状态栏显示选项")
-    selected = tuple(field for field in STATUS_BAR_FIELDS if field in fields)
+    order, _ = get_status_bar_settings()
     _store_local_settings({
         _STATUS_BAR_SETTING_PREFIX + field: int(field in fields)
         for field in STATUS_BAR_FIELDS
     })
-    return selected
+    return tuple(field for field in order if field in fields)
+
+
+def set_status_bar_order(order):
+    order = tuple(order)
+    if len(order) != len(STATUS_BAR_FIELDS) or set(order) != set(STATUS_BAR_FIELDS):
+        raise ValueError("无效的状态栏显示顺序")
+    _store_local_settings({_STATUS_BAR_ORDER_SETTING_KEY: ",".join(order)})
+    return order
 
 
 def get_icloud_sync_enabled():
@@ -837,6 +855,21 @@ def refresh_token_usage_cache_if_needed(roots=None, force=False):
     if updates:
         sync_to_icloud()
     return bool(updates)
+
+
+def get_daily_token_totals(value):
+    day = _date_to_day_key(value)
+    refresh_token_usage_cache_if_needed()
+    conn = get_connection()
+    with _DB_LOCK:
+        return conn.execute(
+            """
+            SELECT
+                (SELECT COALESCE(SUM(total_tokens), 0) FROM token_usage_hourly WHERE day = ?),
+                (SELECT COALESCE(SUM(delta), 0) FROM token_usage_dedup_event WHERE day = ? AND dedup_key GLOB ?)
+            """,
+            (day, day, token_usage.ANTIGRAVITY_DEDUP_PREFIX + "*"),
+        ).fetchone()
 
 
 def get_token_usage_by_date_range(start_value, end_value, roots=None, refresh=True):

@@ -47,12 +47,12 @@ def _build_status_parts(now, storage, format_token_count, get_quota_status):
         work_hours_title = "--h"
 
     try:
-        day_key = today.strftime("%Y-%m-%d")
-        token_usage_by_day = storage.get_token_usage_by_date_range(today, today)
-        today_tokens = sum(token_usage_by_day.get(day_key, []))
+        today_tokens, today_antigravity_tokens = storage.get_daily_token_totals(today)
         token_title = format_token_count(today_tokens)
+        antigravity_token_title = format_token_count(today_antigravity_tokens)
     except Exception:
         token_title = "--"
+        antigravity_token_title = "--"
 
     try:
         quota_title = get_quota_status(now)
@@ -66,11 +66,12 @@ def _build_status_parts(now, storage, format_token_count, get_quota_status):
         "quota_remaining": quota_remaining,
         "quota_reset": quota_reset,
         "tps": format_tps(None),
+        "antigravity_tokens": f"Antigravity {antigravity_token_title}",
     }
 
 
 def _format_status_title(parts, visible_fields):
-    return " · ".join(parts[field] for field in STATUS_BAR_FIELDS if field in visible_fields)
+    return " · ".join(parts[field] for field in visible_fields if field in parts)
 
 
 def _tps_menu_rows(snapshot):
