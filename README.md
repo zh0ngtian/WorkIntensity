@@ -19,7 +19,7 @@ python3 main.py
 * Codex 剩余额度百分比
 * 额度重置倒计时与剩余时间百分比（合为一个选项，例如 `2d20h(40%)`）
 * Codex 总输出 TPS（例如 `32.0 TPS`）
-* 今日 Antigravity Token 用量（例如 `Antigravity 400`）
+* 今日 Antigravity Token 用量（例如 `400`）
 
 默认全部显示，顺序与以上列表一致。用每行的 `↑` / `↓` 按钮可调整顺序，勾选和排序后立即使用最近一次刷新数据更新状态栏。TPS 每 5 秒刷新，其余数据每 10 分钟刷新。全部取消时仅保留图标。显示和排序设置只保存在本机 `log/local_settings.sqlite3`，重启后继续使用。
 

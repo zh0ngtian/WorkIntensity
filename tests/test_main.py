@@ -93,7 +93,7 @@ class StatusTitleTest(unittest.TestCase):
         storage = Mock()
         storage.get_activity_seconds_for_date.return_value = list(range(150))
         storage.get_daily_token_totals.return_value = (250, 60)
-        expected_parts = ("1.5h", "250", "82%", "2d20h(40%)", "-- TPS", "Antigravity 60")
+        expected_parts = ("1.5h", "250", "82%", "2d20h(40%)", "-- TPS", "60")
         for count in range(len(main.STATUS_BAR_FIELDS) + 1):
             for indices in combinations(range(len(main.STATUS_BAR_FIELDS)), count):
                 fields = [main.STATUS_BAR_FIELDS[index] for index in reversed(indices)]
@@ -114,9 +114,9 @@ class StatusTitleTest(unittest.TestCase):
         self.assertEqual(main._format_status_title(parts, ()), "")
         self.assertEqual(
             main._format_status_title(parts, main.STATUS_BAR_FIELDS),
-            "1.0h · 250 · 82% · 2d20h(40%) · -- TPS · Antigravity 60",
+            "1.0h · 250 · 82% · 2d20h(40%) · -- TPS · 60",
         )
-        self.assertEqual(main._format_status_title(parts, ("antigravity_tokens", "tokens")), "Antigravity 60 · 250")
+        self.assertEqual(main._format_status_title(parts, ("antigravity_tokens", "tokens")), "60 · 250")
         self.assertEqual(storage.get_activity_seconds_for_date.call_count, 1)
         self.assertEqual(storage.get_daily_token_totals.call_count, 1)
         quota.assert_called_once()
@@ -150,7 +150,7 @@ class StatusTitleTest(unittest.TestCase):
 
                 self.assertEqual(
                     main._build_status_title(now, storage, str, quota),
-                    "1.0h · 250 · 82% · 7d12h · -- TPS · Antigravity 60",
+                    "1.0h · 250 · 82% · 7d12h · -- TPS · 60",
                 )
                 storage.get_activity_seconds_for_date.assert_called_once_with(expected_day)
                 storage.get_daily_token_totals.assert_called_once_with(expected_day)
@@ -175,7 +175,7 @@ class StatusTitleTest(unittest.TestCase):
             lambda _now: "82% · 7d12h",
         )
 
-        self.assertEqual(title, "3.2h · 1.2K · 82% · 7d12h · -- TPS · Antigravity 0.4K")
+        self.assertEqual(title, "3.2h · 1.2K · 82% · 7d12h · -- TPS · 0.4K")
 
     def test_status_title_keeps_available_metric_when_the_other_fails(self):
         now = datetime(2026, 7, 26, 14, 30)
@@ -200,11 +200,11 @@ class StatusTitleTest(unittest.TestCase):
 
         self.assertEqual(
             main._build_status_title(now, ActivityUnavailableStorage, str, lambda _now: "82% · 7d12h"),
-            "--h · 250 · 82% · 7d12h · -- TPS · Antigravity 60",
+            "--h · 250 · 82% · 7d12h · -- TPS · 60",
         )
         self.assertEqual(
             main._build_status_title(now, TokenUnavailableStorage, str, lambda _now: "82% · 7d12h"),
-            "1.5h · -- · 82% · 7d12h · -- TPS · Antigravity --",
+            "1.5h · -- · 82% · 7d12h · -- TPS · --",
         )
 
     def test_status_title_keeps_local_metrics_when_quota_fails(self):
@@ -224,7 +224,7 @@ class StatusTitleTest(unittest.TestCase):
 
         self.assertEqual(
             main._build_status_title(now, Storage, str, quota_unavailable),
-            "1.5h · 250 · --% · -- · -- TPS · Antigravity 60",
+            "1.5h · 250 · --% · -- · -- TPS · 60",
         )
 
 

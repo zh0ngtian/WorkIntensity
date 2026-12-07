@@ -10,7 +10,7 @@ _FIELD_ROWS = (
     ("quota_remaining", "Codex 剩余额度百分比", "82%"),
     ("quota_reset", "额度重置倒计时与剩余时间百分比", "2d20h(40%)"),
     ("tps", "Codex 总输出 TPS", "32.0 TPS"),
-    ("antigravity_tokens", "今日 Antigravity Token 用量", "Antigravity 400"),
+    ("antigravity_tokens", "今日 Antigravity Token 用量", "400"),
 )
 
 

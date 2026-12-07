@@ -66,7 +66,7 @@ def _build_status_parts(now, storage, format_token_count, get_quota_status):
         "quota_remaining": quota_remaining,
         "quota_reset": quota_reset,
         "tps": format_tps(None),
-        "antigravity_tokens": f"Antigravity {antigravity_token_title}",
+        "antigravity_tokens": antigravity_token_title,
     }
 
 
