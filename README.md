@@ -15,7 +15,7 @@ python3 main.py
 点击菜单中的「Setting」打开原生设置窗口，可以分别显示或隐藏：
 
 * 今日工作时长
-* 今日 Token 用量
+* 今日 Token 用量（Codex 与 Antigravity 合计）
 * Codex 剩余额度百分比
 * 额度重置倒计时与剩余时间百分比（合为一个选项，例如 `2d20h(40%)`）
 * Codex 总输出 TPS（例如 `32.0 TPS`）
@@ -32,7 +32,7 @@ python3 main.py
 
 ![](imgs/example.png)
 
-上半部分用热力图展示 24 周滚动窗口内每天的「工作时长」（单位：小时），下半部分展示 12 周滚动窗口内的每日工作时长与 Codex token 用量趋势曲线。
+上半部分用热力图展示 24 周滚动窗口内每天的「工作时长」（单位：小时），下半部分展示 12 周滚动窗口内的每日工作时长与 token 用量趋势曲线。
 
 将鼠标悬停在单日热力图格子或趋势图日期上时，会显示当天每小时活跃度、每小时 token 用量，以及当天各项目 token 用量占比。
 
@@ -57,14 +57,16 @@ python3 main.py
 
 ## 每日 token 用量计算方式
 
-程序只读取本地 Codex JSONL 会话文件（包括 `.jsonl.zst` 压缩日志），不拉取远程数据。扫描范围为：
+Token 用量来自本地 JSONL 会话日志，按本地统计日（05:00 切换）和小时汇总。Codex 扫描范围如下，包含 `.jsonl.zst` 压缩日志。
 
 * `~/.codex/sessions`
 * `~/.codex/archived_sessions`
 
-对每个 JSONL 文件，程序读取 `event_msg.payload.type == "token_count"` 事件里的 `info.total_token_usage.total_tokens`，按累计值的正向增量计算实际用量，并按本地统计日（05:00 切换）与小时聚合。项目维度来自 Codex 会话里的 `session_meta.payload.cwd`，显示时使用路径 basename。
+Codex 用量来自 `event_msg.payload.type == "token_count"` 事件里的 `info.total_token_usage`。项目维度来自会话里的 `session_meta.payload.cwd`，显示时使用路径 basename。
 
 如果 token 事件同时包含足够的 `last_token_usage` / `total_token_usage` 细项，程序会为该事件生成不依赖 timestamp 的内容指纹。这样 Codex fork 或 subagent replay 复制历史 `token_count` 事件时，重复历史用量会被折叠，只保留 fork 后新增的 token。
+
+Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli` 和 `~/.gemini/antigravity-ide`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入、缓存读取与输出 token，在项目占比中统一显示为 `Antigravity`。
 
 ## 数据存储与 iCloud 备份
 

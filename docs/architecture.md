@@ -1,13 +1,13 @@
 # Work Intensity Architecture
 
-WorkIntensity is a macOS status bar app that estimates local activity time and visualizes it with local Codex token usage. It also reads Codex plan limits through the local Codex app-server process.
+WorkIntensity is a macOS status bar app that estimates local activity time and visualizes it with local Codex and Antigravity token usage. It also reads Codex plan limits through the local Codex app-server process.
 
 ## Runtime Flow
 
 1. `main.py` checks macOS Accessibility and Input Monitoring permissions, then starts a `rumps` status bar app.
 2. `record.py` listens for mouse, keyboard, and meeting-detection activity.
 3. `storage.py` writes activity into SQLite as deduplicated 36-second blocks.
-4. `token_usage.py` scans local Codex JSONL files and aggregates token usage by reporting day/hour and reporting day/project.
+4. `token_usage.py` scans local Codex and Antigravity JSONL files and aggregates token usage by reporting day/hour and reporting day/project.
 5. `codex_quota.py` asks `codex app-server` for the current Codex rate-limit bucket.
 6. `plot.py` reads the cached activity/token data and renders `log/work_intensity.html` from `plot_template.html`.
 
@@ -32,15 +32,15 @@ Activity storage and legacy logs retain calendar dates. `get_activity_seconds_fo
 | --- | --- |
 | `day` | Reporting date in `YYYY-MM-DD` format |
 | `hour` | Reporting hour index, `0` = 05:00 through `23` = next-day 04:00 |
-| `total_tokens` | Aggregated Codex token count for that hour |
+| `total_tokens` | Combined token count for that hour |
 
 `token_usage_project_daily`
 
 | Column | Meaning |
 | --- | --- |
 | `day` | Reporting date in `YYYY-MM-DD` format |
-| `project` | Project name derived from the Codex session `cwd` basename |
-| `total_tokens` | Aggregated Codex token count for that project on that day |
+| `project` | Codex session `cwd` basename or the `Antigravity` group |
+| `total_tokens` | Token count for that project or group on that day |
 
 `token_usage_cache_meta`
 
@@ -55,7 +55,7 @@ Date/string query arguments name a reporting date; datetime arguments are mapped
 
 ## Token Usage Source
 
-Token usage is local-only. The scanner recursively reads:
+Token usage is local-only. The scanner recursively reads Codex logs in these directories.
 
 - `~/.codex/sessions`
 - `~/.codex/archived_sessions`
@@ -67,6 +67,8 @@ Both `.jsonl` and `.jsonl.zst` files are included. Compressed history is streame
 Within each file, the value is cumulative. The aggregator counts the first total, then only positive deltas between consecutive totals. Duplicate totals are ignored. If the total drops, the new total starts a new sequence.
 
 Project attribution comes from `session_meta.payload.cwd` when present, falling back to `turn_context.payload.cwd` or `unknown`.
+
+The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide`. It falls back to `transcript_full.jsonl` in the same directory. `PLANNER_RESPONSE` and `CHECKPOINT` rows contribute `input_tokens + cache_read_tokens + output_tokens` at `created_at`. The fingerprint covers the transcript prefix through that row, so a copied history is counted once. These counts enter the same hourly totals and the `Antigravity` group in the project chart.
 
 ## Codex Plan Limit Source
 

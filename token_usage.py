@@ -14,24 +14,47 @@ DEFAULT_CODEX_ROOTS = (
     Path.home() / ".codex" / "sessions",
     Path.home() / ".codex" / "archived_sessions",
 )
-CACHE_VERSION = f"token_usage_v9_event_usage_day_start_{DAY_START_HOUR}"
+DEFAULT_ANTIGRAVITY_ROOTS = tuple(
+    Path.home() / ".gemini" / name for name in ("antigravity", "antigravity-cli", "antigravity-ide")
+)
+CACHE_VERSION = f"token_usage_v10_antigravity_day_start_{DAY_START_HOUR}"
 _UNKNOWN_PROJECT = "unknown"
+_ANTIGRAVITY_TRANSCRIPTS = ("transcript.jsonl", "transcript_full.jsonl")
+
+
+def is_antigravity_transcript(path):
+    path = Path(path)
+    return path.name in _ANTIGRAVITY_TRANSCRIPTS and path.match("brain/*/.system_generated/logs/*")
 
 
 def iter_jsonl_file_records(roots=None):
+    paths = {
+        path
+        for root in roots or DEFAULT_CODEX_ROOTS
+        for path in Path(root).expanduser().rglob("*.jsonl*")
+        if path.name.endswith((".jsonl", ".jsonl.zst"))
+    }
+    if roots is None:
+        paths.update(
+            path
+            for root in DEFAULT_ANTIGRAVITY_ROOTS
+            for path in root.glob("brain/*/.system_generated/logs/transcript*.jsonl")
+            if path.name in _ANTIGRAVITY_TRANSCRIPTS and path.is_file()
+        )
+
     records = []
-    for root in roots or DEFAULT_CODEX_ROOTS:
-        root_path = Path(root).expanduser()
-        if not root_path.exists():
+    for path in paths:
+        if (
+            path.name == "transcript_full.jsonl"
+            and is_antigravity_transcript(path)
+            and path.with_name("transcript.jsonl") in paths
+        ):
             continue
-        for path in root_path.rglob("*.jsonl*"):
-            if not (path.name.endswith(".jsonl") or path.name.endswith(".jsonl.zst")):
-                continue
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            records.append((str(path), stat.st_size, stat.st_mtime_ns))
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        records.append((str(path), stat.st_size, stat.st_mtime_ns))
     return sorted(records)
 
 
@@ -226,6 +249,9 @@ def scan_token_file(
     events = []
     processed_size = start_offset
     digest = hashlib.sha256()
+    is_antigravity = is_antigravity_transcript(path)
+    if is_antigravity:
+        project = "Antigravity"
     try:
         with _open_token_file(path) as file:
             # A larger file may have been rewritten, not merely appended to.
@@ -251,37 +277,49 @@ def scan_token_file(
                     obj = json.loads(line.decode("utf-8", errors="replace"))
                 except json.JSONDecodeError:
                     continue
-
-                payload = obj.get("payload")
-                if obj.get("type") == "session_meta" and isinstance(payload, dict):
-                    project = _project_name_from_cwd(payload.get("cwd"))
-
-                if obj.get("type") == "turn_context" and isinstance(payload, dict):
-                    model = payload.get("model")
-                    if isinstance(model, str) and model:
-                        fallback_model = model
-                    if "cwd" in payload:
-                        project = _project_name_from_cwd(payload.get("cwd"))
-
-                event = _extract_token_event(obj, fallback_model, project)
-                if event is None:
+                if not isinstance(obj, dict):
                     continue
 
-                timestamp, total_tokens, dedup_key, event_project = event
-                if previous_total is None or total_tokens < previous_total:
-                    delta = total_tokens
-                elif total_tokens > previous_total:
-                    delta = total_tokens - previous_total
+                if is_antigravity:
+                    if obj.get("type") not in ("PLANNER_RESPONSE", "CHECKPOINT"):
+                        continue
+                    timestamp = obj.get("created_at")
+                    delta = sum(
+                        max(0, _json_int(obj, key)) for key in ("input_tokens", "cache_read_tokens", "output_tokens")
+                    )
+                    dedup_key = "antigravity:" + digest.hexdigest()[:32]
+                    event_project = project
                 else:
-                    delta = 0
-                previous_total = total_tokens
+                    payload = obj.get("payload")
+                    if obj.get("type") == "session_meta" and isinstance(payload, dict):
+                        project = _project_name_from_cwd(payload.get("cwd"))
 
-                last_usage = obj["payload"]["info"].get("last_token_usage")
-                last_tokens = last_usage.get("total_tokens") if isinstance(last_usage, dict) else None
-                if delta > 0 and isinstance(last_tokens, int) and not isinstance(last_tokens, bool) and 0 <= last_tokens <= total_tokens:
-                    delta = last_tokens
-                    if last_usage.get("input_tokens") == 0 and last_usage.get("output_tokens") == 0:
+                    if obj.get("type") == "turn_context" and isinstance(payload, dict):
+                        model = payload.get("model")
+                        if isinstance(model, str) and model:
+                            fallback_model = model
+                        if "cwd" in payload:
+                            project = _project_name_from_cwd(payload.get("cwd"))
+
+                    event = _extract_token_event(obj, fallback_model, project)
+                    if event is None:
+                        continue
+
+                    timestamp, total_tokens, dedup_key, event_project = event
+                    if previous_total is None or total_tokens < previous_total:
+                        delta = total_tokens
+                    elif total_tokens > previous_total:
+                        delta = total_tokens - previous_total
+                    else:
                         delta = 0
+                    previous_total = total_tokens
+
+                    last_usage = obj["payload"]["info"].get("last_token_usage")
+                    last_tokens = last_usage.get("total_tokens") if isinstance(last_usage, dict) else None
+                    if delta > 0 and isinstance(last_tokens, int) and not isinstance(last_tokens, bool) and 0 <= last_tokens <= total_tokens:
+                        delta = last_tokens
+                        if last_usage.get("input_tokens") == 0 and last_usage.get("output_tokens") == 0:
+                            delta = 0
 
                 if delta <= 0:
                     continue

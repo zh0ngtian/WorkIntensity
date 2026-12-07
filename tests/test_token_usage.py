@@ -82,6 +82,18 @@ def _compress_jsonl(path):
     return compressed
 
 
+def _antigravity_step(timestamp, **fields):
+    return json.dumps({
+        "type": "PLANNER_RESPONSE",
+        "created_at": timestamp,
+        "step_index": 1,
+        "input_tokens": 10,
+        "cache_read_tokens": 20,
+        "output_tokens": 3,
+        **fields,
+    }) + "\n"
+
+
 class TokenUsageAggregationTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("zstd"), "zstd is required")
     def test_compressed_history_keeps_projects_and_dedupes_plain_replays(self):
@@ -434,6 +446,63 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             encoding="utf-8",
         )
         return path
+
+    def test_antigravity_transcripts_join_codex_usage_and_refresh_incrementally(self):
+        desktop = Path(self.tmp.name) / "antigravity"
+        cli = Path(self.tmp.name) / "antigravity-cli"
+        compact = desktop / "brain/desktop-session/.system_generated/logs/transcript.jsonl"
+        cli_full = cli / "brain/cli-session/.system_generated/logs/transcript_full.jsonl"
+        compact.parent.mkdir(parents=True)
+        cli_full.parent.mkdir(parents=True)
+        before = datetime(2026, 5, 16, 4, 59).astimezone(timezone.utc).isoformat()
+        after = datetime(2026, 5, 16, 5, 0).astimezone(timezone.utc).isoformat()
+        desktop_step = _antigravity_step(before, status="CANCELED", content="compact output")
+        compact.write_text(desktop_step + "[]\n" + _antigravity_step(before, type="USER_INPUT"), encoding="utf-8")
+        compact.with_name("transcript_full.jsonl").write_text(
+            _antigravity_step(before, status="CANCELED", content="full output"), encoding="utf-8",
+        )
+        cli_full.write_text(desktop_step + _antigravity_step(after, type="CHECKPOINT"), encoding="utf-8")
+        (self.root / "session.jsonl").write_text(
+            _session_meta_line("/tmp/cache-project") + "\n" + _token_count_line(after, 12) + "\n", encoding="utf-8",
+        )
+        self.assertEqual(len(token_usage.iter_jsonl_file_records([desktop, cli])), 2)
+
+        with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=(desktop, cli)):
+            usage = storage.get_token_usage_by_date_range("2026-05-15", "2026-05-16")
+            self.assertEqual(usage["2026-05-15"], [0] * 23 + [33])
+            self.assertEqual(usage["2026-05-16"], [45] + [0] * 23)
+
+            next_step = _antigravity_step(after, step_index=3)
+            for transcript in (compact, cli_full):
+                with transcript.open("a", encoding="utf-8") as file:
+                    file.write(next_step)
+            with patch.object(token_usage, "aggregate_hourly_token_usage", side_effect=AssertionError("full rebuild")):
+                usage = storage.get_token_usage_by_date_range("2026-05-16", "2026-05-16")
+                projects = storage.get_token_project_usage_by_date_range("2026-05-16", "2026-05-16")
+
+        self.assertEqual(usage["2026-05-16"], [111] + [0] * 23)
+        self.assertEqual(projects["2026-05-16"], [
+            {"project": "Antigravity", "tokens": 99},
+            {"project": "cache-project", "tokens": 12},
+        ])
+
+    def test_antigravity_cache_does_not_match_different_sessions_by_transcript_name(self):
+        desktop = Path(self.tmp.name) / "antigravity"
+        original = desktop / "brain/original/.system_generated/logs/transcript.jsonl"
+        replacement = desktop / "brain/replacement/.system_generated/logs/transcript.jsonl"
+        original.parent.mkdir(parents=True)
+        replacement.parent.mkdir(parents=True)
+        timestamp = "2026-05-16T06:00:00"
+        original.write_text(_antigravity_step(timestamp), encoding="utf-8")
+
+        with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(), DEFAULT_ANTIGRAVITY_ROOTS=(desktop,)):
+            self.assertTrue(storage.refresh_token_usage_cache_if_needed())
+            replacement.write_text(_antigravity_step(timestamp, output_tokens=8), encoding="utf-8")
+            self.assertEqual(original.stat().st_size, replacement.stat().st_size)
+            original.unlink()
+            usage = storage.get_token_usage_by_date_range("2026-05-16", "2026-05-16")
+
+        self.assertEqual(usage["2026-05-16"][1], 38)
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd is required")
     def test_compression_preserves_history_and_plain_appends_stay_incremental(self):

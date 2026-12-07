@@ -710,14 +710,14 @@ def refresh_token_usage_cache_if_needed(roots=None, force=False):
     for current in current_files:
         old_path = current["path"]
         state = file_states.get(current["path"])
-        if state is None:
+        if state is None and not token_usage.is_antigravity_transcript(current["path"]):
             identity_match = states_by_identity.get((current["device"], current["inode"]))
             if identity_match is not None:
                 old_path, state = identity_match
-        if state is None:
-            basename_matches = states_by_basename.get(os.path.basename(current["path"]), [])
-            if len(basename_matches) == 1 and basename_matches[0][0] not in current_paths:
-                old_path, state = basename_matches[0]
+            if state is None:
+                basename_matches = states_by_basename.get(os.path.basename(current["path"]), [])
+                if len(basename_matches) == 1 and basename_matches[0][0] not in current_paths:
+                    old_path, state = basename_matches[0]
 
         if state is None:
             scan = token_usage.scan_token_file(current["path"])

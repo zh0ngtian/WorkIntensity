@@ -6,7 +6,7 @@
 - Entry point: `main.py`.
 - Activity recording: `record.py`.
 - SQLite/iCloud cache layer: `storage.py`.
-- Local Codex token aggregation: `token_usage.py`.
+- Local Codex and Antigravity token aggregation: `token_usage.py`.
 - Shared local 05:00 reporting-day boundary: `day_boundary.py`.
 - Chart data/rendering: `plot.py` + `plot_template.html`.
 
@@ -21,7 +21,7 @@ Use the local venv for verification:
 
 ## Boundaries
 
-- Do not fetch remote token data. Token usage comes only from local `~/.codex/sessions` and `~/.codex/archived_sessions`.
+- Do not fetch remote token data. Read Codex session logs from `~/.codex/sessions` and `~/.codex/archived_sessions`, and Antigravity transcripts from the local `~/.gemini` Antigravity directories.
 - Keep `token_usage.py` free of UI and SQLite concerns; it should only scan JSONL files and aggregate totals.
 - Keep SQLite cache schema and iCloud backup behavior in `storage.py`.
 - Avoid changing existing `log/` contents or user activity data during tests; tests should use temporary directories/databases.
