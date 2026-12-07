@@ -17,7 +17,7 @@ python3 main.py
 * 今日工作时长
 * 今日 Token 用量（Codex 与 Antigravity 合计）
 * Codex 剩余额度百分比
-* 额度重置倒计时与剩余时间百分比（合为一个选项，例如 `2d20h(40%)`）
+* Codex 额度重置剩余时间（在该行的下拉菜单选择「倒计时与百分比」`2d20h(40%)` 或「仅百分比」`40%`）
 * Codex 总输出 TPS（例如 `32.0 TPS`）
 * 今日 Codex Token 用量（例如 `800`）
 * 今日 Antigravity Token 用量（例如 `400`）
@@ -86,7 +86,7 @@ token 小时聚合结果和按天/项目聚合结果会缓存在同一个 SQLite
 
 ## Codex 套餐余量
 
-菜单栏通过官方 `codex app-server` 的 `account/rateLimits/read` 接口读取 Codex 主额度桶，显示剩余额度百分比、距离重置的时间和按 7 天窗口计算的剩余时间百分比，例如 `82% · 2d20h(40%)`。额度与工时、token 用量共用同一个 10 分钟刷新周期；查询失败时显示 `--% · --`。
+菜单栏通过官方 `codex app-server` 的 `account/rateLimits/read` 接口读取 Codex 主额度桶，默认显示剩余额度百分比、重置倒计时和按 7 天窗口计算的剩余时间百分比，例如 `82% · 2d20h(40%)`。剩余时间选择「仅百分比」时显示为 `82% · 40%`。额度与工时、token 用量共用同一个 10 分钟刷新周期。查询失败时，两种样式分别显示 `--% · --` 和 `--% · --%`。
 
 该功能要求已使用 ChatGPT 账号登录 Codex。程序优先使用 PATH 中的 `codex` 命令，否则使用 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 中客户端自带的命令。套餐余量读取不改变每日 token 用量的本地统计方式。
 

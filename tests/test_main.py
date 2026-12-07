@@ -137,6 +137,15 @@ class StatusTitleTest(unittest.TestCase):
                     expected,
                 )
 
+    def test_quota_reset_percentage_only_uses_the_time_percentage(self):
+        parts = {"quota_remaining": "82%", "quota_reset": "2d20h(40%)"}
+        fields = ("quota_remaining", "quota_reset")
+        self.assertEqual(main._format_status_title(parts, fields, quota_reset_percent_only=True), "82% · 40%")
+        self.assertEqual(main._format_status_title(parts, fields), "82% · 2d20h(40%)")
+        self.assertEqual(main._format_status_title(parts, ("quota_remaining",), True), "82%")
+        parts["quota_reset"] = "--"
+        self.assertEqual(main._format_status_title(parts, fields, quota_reset_percent_only=True), "82% · --%")
+
     def test_status_title_switches_at_five_and_quota_receives_real_time(self):
         for now, expected_day in [
             (datetime(2026, 1, 1, 4, 59, 59), date(2025, 12, 31)),

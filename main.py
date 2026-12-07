@@ -73,7 +73,11 @@ def _build_status_parts(now, storage, format_token_count, get_quota_status):
     }
 
 
-def _format_status_title(parts, visible_fields):
+def _format_status_title(parts, visible_fields, quota_reset_percent_only=False):
+    if quota_reset_percent_only and "quota_reset" in parts:
+        _, opening, suffix = parts["quota_reset"].rpartition("(")
+        reset_percent = suffix[:-1] if opening and suffix.endswith("%)") else "--%"
+        parts = {**parts, "quota_reset": reset_percent}
     return " · ".join(parts[field] for field in visible_fields if field in parts)
 
 
@@ -188,6 +192,7 @@ def main():
         def __init__(self):
             super(WorkIntensityStatusBarApp, self).__init__("WorkIntensity", title="0.0h")
             self._visible_fields = storage.get_status_bar_fields()
+            self._quota_reset_percent_only = storage.get_quota_reset_percent_only()
             self._settings_window = None
             self._tps_monitor = CodexTpsMonitor()
             self._tps_snapshot = self._tps_monitor.snapshot()
@@ -259,7 +264,7 @@ def main():
 
         def _apply_status_title(self):
             self._status_parts["tps"] = format_tps(self._tps_snapshot["total_tps"])
-            title = _format_status_title(self._status_parts, self._visible_fields)
+            title = _format_status_title(self._status_parts, self._visible_fields, self._quota_reset_percent_only)
             self.title = title
             self._set_status_bar_title_font(title)
 
@@ -282,8 +287,9 @@ def main():
             self._tps_refresh_timer.stop()
             self._tps_monitor.stop()
 
-        def _on_status_settings_changed(self, fields):
+        def _on_status_settings_changed(self, fields, quota_reset_percent_only):
             self._visible_fields = fields
+            self._quota_reset_percent_only = quota_reset_percent_only
             self._apply_status_title()
 
         def _set_status_bar_title_font(self, title):

@@ -72,7 +72,7 @@ The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcrip
 
 ## Codex Plan Limit Source
 
-Every status-title refresh starts `codex app-server`, completes its JSONL initialization handshake, and calls `account/rateLimits/read`. The app prefers the `codex` entry in `rateLimitsByLimitId` and falls back to the legacy `rateLimits` field. The menu bar displays `100 - usedPercent`, the `resetsAt` countdown, and the countdown's remaining share of a seven-day window as `<percent>% · <days>d<hours>h(<time-percent>%)`.
+Every status-title refresh starts `codex app-server`, completes its JSONL initialization handshake, and calls `account/rateLimits/read`. The app prefers the `codex` entry in `rateLimitsByLimitId` and falls back to the legacy `rateLimits` field. The default display is `<percent>% · <days>d<hours>h(<time-percent>%)`, with quota remaining computed as `100 - usedPercent` and reset time remaining measured against a seven-day window. The percentage-only style displays `<time-percent>%` in the reset time field.
 
 This remote plan-limit lookup is separate from token aggregation. No Codex auth token is read or stored by WorkIntensity.
 
@@ -90,11 +90,11 @@ The total equals the sum of displayed conversation groups' smoothed rates. Execu
 
 ## Status Bar Preferences
 
-The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Seven checkboxes control work hours, combined token usage, remaining Codex quota, the combined reset countdown/time percentage, total live TPS, Codex token usage, and Antigravity token usage. All seven are visible by default, with Antigravity last. Drag a row by its handle to reorder it. Disabling every row leaves the status icon.
+The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Seven checkboxes control work hours, combined token usage, remaining Codex quota, time until Codex quota resets, total live TPS, Codex token usage, and Antigravity token usage. The reset time row offers a countdown with the remaining time percentage or the percentage alone. All seven are visible by default, with Antigravity last. Drag a row by its handle to reorder it. Disabling every row leaves the status icon.
 
 `storage.py` stores visibility as `status_bar_show_<field>` values and order as `status_bar_field_order` in `log/local_settings.sqlite3`. When a saved order predates the Codex token row, the new row appears immediately before Antigravity if it has a saved position. Other missing fields appear at the end in their default order. A failed save restores the previous checkbox selection or order and displays an error.
 
-`main.py` applies visibility and order to the latest status-data snapshot after a successful save. Each ten-minute refresh reads the daily combined and Antigravity totals in one query and calculates Codex usage as their difference. The Antigravity total uses the event fingerprint prefix to identify its source independently of project names.
+`main.py` applies visibility, order, and reset time style to the latest status-data snapshot after a successful save. Each ten-minute refresh reads the daily combined and Antigravity totals in one query and calculates Codex usage as their difference. The Antigravity total uses the event fingerprint prefix to identify its source independently of project names.
 
 ## Visualization
 

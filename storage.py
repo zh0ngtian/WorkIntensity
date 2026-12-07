@@ -36,6 +36,7 @@ STATUS_BAR_FIELDS = (
 )
 _STATUS_BAR_SETTING_PREFIX = "status_bar_show_"
 _STATUS_BAR_ORDER_SETTING_KEY = "status_bar_field_order"
+_QUOTA_RESET_PERCENT_ONLY_SETTING_KEY = "status_bar_quota_reset_percent_only"
 
 
 def _ensure_log_dir():
@@ -296,6 +297,16 @@ def set_status_bar_order(order):
         raise ValueError("无效的状态栏显示顺序")
     _store_local_settings({_STATUS_BAR_ORDER_SETTING_KEY: ",".join(order)})
     return order
+
+
+def get_quota_reset_percent_only():
+    return _load_local_settings().get(_QUOTA_RESET_PERCENT_ONLY_SETTING_KEY) == "1"
+
+
+def set_quota_reset_percent_only(enabled):
+    enabled = bool(enabled)
+    _store_local_settings({_QUOTA_RESET_PERCENT_ONLY_SETTING_KEY: int(enabled)})
+    return enabled
 
 
 def get_icloud_sync_enabled():

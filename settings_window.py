@@ -8,7 +8,7 @@ _FIELD_ROWS = (
     ("work_hours", "今日工作时长", "3.2h"),
     ("tokens", "今日 Token 合计", "1.2K"),
     ("quota_remaining", "Codex 剩余额度百分比", "82%"),
-    ("quota_reset", "额度重置倒计时与剩余时间百分比", "2d20h(40%)"),
+    ("quota_reset", "Codex 额度重置剩余时间", None),
     ("tps", "Codex 总输出 TPS", "32.0 TPS"),
     ("codex_tokens", "今日 Codex Token 用量", "800"),
     ("antigravity_tokens", "今日 Antigravity Token 用量", "400"),
@@ -24,6 +24,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         self._rows = {}
         self._field_order = ()
         self._selected_fields = ()
+        self._quota_reset_percent_only = False
         self._icloud_sync_enabled = False
         self._window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (600, 558)),
@@ -47,9 +48,21 @@ class StatusBarSettingsWindow(AppKit.NSObject):
             checkbox.setFrame_(((0, 6), (326, 26)))
             checkbox.setFont_(AppKit.NSFont.systemFontOfSize_(13))
             row.addSubview_(checkbox)
-            example_label = self._label(example, (328, 8, 126, 22), 13, True)
-            example_label.setAlignment_(AppKit.NSTextAlignmentRight)
-            row.addSubview_(example_label)
+            if field == "quota_reset":
+                picker = AppKit.NSPopUpButton.alloc().initWithFrame_pullsDown_(
+                    ((328, 6), (146, 26)), False,
+                )
+                picker.addItemsWithTitles_(("倒计时与百分比", "仅百分比"))
+                picker.setFont_(AppKit.NSFont.systemFontOfSize_(13))
+                picker.setTarget_(self)
+                picker.setAction_("changeQuotaResetStyle:")
+                picker.setAccessibilityLabel_("Codex 剩余时间显示样式")
+                self._quota_reset_style_picker = picker
+                row.addSubview_(picker)
+            else:
+                example_label = self._label(example, (328, 8, 126, 22), 13, True)
+                example_label.setAlignment_(AppKit.NSTextAlignmentRight)
+                row.addSubview_(example_label)
             handle = self._label("⠿", (488, 6, 44, 26), 18, True)
             handle.setAlignment_(AppKit.NSTextAlignmentCenter)
             handle.setToolTip_("拖动排序")
@@ -112,6 +125,11 @@ class StatusBarSettingsWindow(AppKit.NSObject):
             checkbox.setState_(AppKit.NSControlStateValueOn if field in fields else AppKit.NSControlStateValueOff)
 
     @objc.python_method
+    def _set_quota_reset_percent_only(self, enabled):
+        self._quota_reset_percent_only = enabled
+        self._quota_reset_style_picker.selectItemAtIndex_(int(enabled))
+
+    @objc.python_method
     def _set_icloud_sync_enabled(self, enabled):
         self._icloud_sync_enabled = enabled
         self._icloud_sync_checkbox.setState_(
@@ -124,6 +142,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
             order, fields = self._storage.get_status_bar_settings()
             self._set_field_order(order)
             self._set_selected_fields(fields)
+            self._set_quota_reset_percent_only(self._storage.get_quota_reset_percent_only())
             self._set_icloud_sync_enabled(self._storage.get_icloud_sync_enabled())
         except Exception as error:
             self._show_error("无法读取设置", error)
@@ -143,7 +162,18 @@ class StatusBarSettingsWindow(AppKit.NSObject):
             self._show_error("无法保存设置", error)
             return
         self._set_selected_fields(saved_fields)
-        self._on_change(saved_fields)
+        self._on_change(saved_fields, self._quota_reset_percent_only)
+
+    def changeQuotaResetStyle_(self, sender):
+        percent_only = sender.indexOfSelectedItem() == 1
+        try:
+            saved_style = self._storage.set_quota_reset_percent_only(percent_only)
+        except Exception as error:
+            self._set_quota_reset_percent_only(self._quota_reset_percent_only)
+            self._show_error("无法保存样式", error)
+            return
+        self._set_quota_reset_percent_only(saved_style)
+        self._on_change(self._selected_fields, saved_style)
 
     def numberOfRowsInTableView_(self, table):
         return len(self._field_order)
@@ -187,7 +217,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
             return False
         self._set_field_order(saved_order)
         self._set_selected_fields(tuple(field for field in saved_order if field in self._selected_fields))
-        self._on_change(self._selected_fields)
+        self._on_change(self._selected_fields, self._quota_reset_percent_only)
         return True
 
     def toggleICloudSync_(self, sender):

@@ -65,6 +65,13 @@ class StatusBarSettingsTest(unittest.TestCase):
         self.assertFalse(storage.set_icloud_sync_enabled(False))
         self.assertFalse(storage.get_icloud_sync_enabled())
 
+    def test_quota_reset_percentage_only_defaults_to_off_and_persists_changes(self):
+        self.assertFalse(storage.get_quota_reset_percent_only())
+        self.assertTrue(storage.set_quota_reset_percent_only(True))
+        self.assertTrue(storage.get_quota_reset_percent_only())
+        self.assertFalse(storage.set_quota_reset_percent_only(False))
+        self.assertFalse(storage.get_quota_reset_percent_only())
+
     def test_settings_use_only_local_database_and_preserve_other_preferences(self):
         with (
             patch.object(storage, "get_connection", side_effect=AssertionError("unexpected activity database access")),
