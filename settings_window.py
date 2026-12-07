@@ -13,6 +13,7 @@ _FIELD_ROWS = (
     ("codex_tokens", "今日 Codex Token 用量", "800"),
     ("antigravity_tokens", "今日 Antigravity Token 用量", "400"),
 )
+_FIELD_DRAG_TYPE = "com.workintensity.status-bar-field"
 
 
 class StatusBarSettingsWindow(AppKit.NSObject):
@@ -21,7 +22,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         self._storage = storage
         self._on_change = on_change
         self._rows = {}
-        self._move_buttons = {}
+        self._field_order = ()
         self._selected_fields = ()
         self._icloud_sync_enabled = False
         self._window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
@@ -38,29 +39,42 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         heading = self._label("状态栏显示内容", (28, 505, 544, 26), 17)
         heading.setFont_(AppKit.NSFont.boldSystemFontOfSize_(17))
         content.addSubview_(heading)
-        content.addSubview_(self._label("勾选显示项目，用 ↑ ↓ 调整顺序，修改后立即生效。", (28, 477, 544, 22), 13, True))
+        content.addSubview_(self._label("勾选显示项目，拖动右侧手柄调整顺序，修改后立即生效。", (28, 477, 544, 22), 13, True))
 
         for field, title, example in _FIELD_ROWS:
-            row = AppKit.NSView.alloc().initWithFrame_(((28, 0), (544, 28)))
-            content.addSubview_(row)
+            row = AppKit.NSView.alloc().initWithFrame_(((0, 0), (544, 38)))
             checkbox = AppKit.NSButton.checkboxWithTitle_target_action_(title, self, "toggleField:")
-            checkbox.setFrame_(((0, 1), (326, 26)))
+            checkbox.setFrame_(((0, 6), (326, 26)))
             checkbox.setFont_(AppKit.NSFont.systemFontOfSize_(13))
             row.addSubview_(checkbox)
-            example_label = self._label(example, (328, 3, 126, 22), 13, True)
+            example_label = self._label(example, (328, 8, 126, 22), 13, True)
             example_label.setAlignment_(AppKit.NSTextAlignmentRight)
             row.addSubview_(example_label)
+            handle = self._label("⠿", (488, 6, 44, 26), 18, True)
+            handle.setAlignment_(AppKit.NSTextAlignmentCenter)
+            handle.setToolTip_("拖动排序")
+            row.addSubview_(handle)
+            self._rows[field] = (row, checkbox)
 
-            buttons = []
-            for shift, symbol, label, x in ((-1, "↑", "上移", 464), (1, "↓", "下移", 504)):
-                button = AppKit.NSButton.buttonWithTitle_target_action_(symbol, self, "moveField:")
-                button.setFrame_(((x, 1), (36, 26)))
-                button.setToolTip_(f"{label}「{title}」")
-                button.setAccessibilityLabel_(f"{label}{title}")
-                row.addSubview_(button)
-                self._move_buttons[button] = (field, shift)
-                buttons.append(button)
-            self._rows[field] = (row, checkbox, *buttons)
+        table_size = (544, 38 * len(_FIELD_ROWS))
+        scroll = AppKit.NSScrollView.alloc().initWithFrame_(((28, 193), table_size))
+        scroll.setDrawsBackground_(False)
+        self._table = AppKit.NSTableView.alloc().initWithFrame_(((0, 0), table_size))
+        self._table.setStyle_(AppKit.NSTableViewStylePlain)
+        self._table.setHeaderView_(None)
+        self._table.setRowHeight_(38)
+        self._table.setIntercellSpacing_((0, 0))
+        self._table.setBackgroundColor_(AppKit.NSColor.clearColor())
+        self._table.setSelectionHighlightStyle_(AppKit.NSTableViewSelectionHighlightStyleNone)
+        column = AppKit.NSTableColumn.alloc().initWithIdentifier_("field")
+        column.setWidth_(table_size[0])
+        self._table.addTableColumn_(column)
+        self._table.setDelegate_(self)
+        self._table.setDataSource_(self)
+        self._table.registerForDraggedTypes_([_FIELD_DRAG_TYPE])
+        self._table.setDraggingSourceOperationMask_forLocal_(AppKit.NSDragOperationMove, True)
+        scroll.setDocumentView_(self._table)
+        content.addSubview_(scroll)
 
         content.addSubview_(self._label("设置自动保存在本机，全部取消时仅显示状态栏图标。", (28, 168, 464, 22), 12, True))
 
@@ -88,17 +102,13 @@ class StatusBarSettingsWindow(AppKit.NSObject):
     @objc.python_method
     def _set_field_order(self, order):
         self._field_order = order
-        for index, field in enumerate(order):
-            row, _, up_button, down_button = self._rows[field]
-            row.setFrameOrigin_((28, 426 - index * 38))
-            up_button.setEnabled_(index > 0)
-            down_button.setEnabled_(index < len(order) - 1)
+        self._table.reloadData()
         self._window.recalculateKeyViewLoop()
 
     @objc.python_method
     def _set_selected_fields(self, fields):
         self._selected_fields = fields
-        for field, (_, checkbox, _, _) in self._rows.items():
+        for field, (_, checkbox) in self._rows.items():
             checkbox.setState_(AppKit.NSControlStateValueOn if field in fields else AppKit.NSControlStateValueOff)
 
     @objc.python_method
@@ -123,7 +133,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
 
     def toggleField_(self, sender):
         fields = tuple(
-            field for field, (_, checkbox, _, _) in self._rows.items()
+            field for field, (_, checkbox) in self._rows.items()
             if checkbox.state() == AppKit.NSControlStateValueOn
         )
         try:
@@ -135,22 +145,50 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         self._set_selected_fields(saved_fields)
         self._on_change(saved_fields)
 
-    def moveField_(self, sender):
-        field, shift = self._move_buttons[sender]
+    def numberOfRowsInTableView_(self, table):
+        return len(self._field_order)
+
+    def tableView_viewForTableColumn_row_(self, table, column, row):
+        view, _ = self._rows[self._field_order[row]]
+        return view
+
+    def tableView_pasteboardWriterForRow_(self, table, row):
+        item = AppKit.NSPasteboardItem.alloc().init()
+        item.setString_forType_(self._field_order[row], _FIELD_DRAG_TYPE)
+        return item
+
+    def tableView_validateDrop_proposedRow_proposedDropOperation_(self, table, info, row, operation):
+        if info.draggingSource() != table or not 0 <= row <= len(self._field_order):
+            return AppKit.NSDragOperationNone
+        if operation == AppKit.NSTableViewDropOn:
+            point = table.convertPoint_fromView_(info.draggingLocation(), None)
+            if row < len(self._field_order) and point.y >= AppKit.NSMidY(table.rectOfRow_(row)):
+                row += 1
+            table.setDropRow_dropOperation_(row, AppKit.NSTableViewDropAbove)
+        return AppKit.NSDragOperationMove
+
+    def tableView_acceptDrop_row_dropOperation_(self, table, info, row, operation):
+        if info.draggingSource() != table or not 0 <= row <= len(self._field_order):
+            return False
+        field = info.draggingPasteboard().stringForType_(_FIELD_DRAG_TYPE)
         order = list(self._field_order)
-        index = order.index(field)
-        target = index + shift
-        if not 0 <= target < len(order):
-            return
-        order[index], order[target] = order[target], field
+        if field not in order:
+            return False
+        source = order.index(field)
+        if source < row:
+            row -= 1
+        if source == row:
+            return True
+        order.insert(row, order.pop(source))
         try:
             saved_order = self._storage.set_status_bar_order(order)
         except Exception as error:
             self._show_error("无法保存顺序", error)
-            return
+            return False
         self._set_field_order(saved_order)
         self._set_selected_fields(tuple(field for field in saved_order if field in self._selected_fields))
         self._on_change(self._selected_fields)
+        return True
 
     def toggleICloudSync_(self, sender):
         enabled = sender.state() == AppKit.NSControlStateValueOn
