@@ -90,11 +90,11 @@ The total equals the sum of displayed conversation groups' smoothed rates. Execu
 
 ## Status Bar Preferences
 
-The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Six checkboxes control work hours, combined token usage, remaining Codex quota, the combined reset countdown/time percentage, total live TPS, and Antigravity token usage. All six are visible by default, with Antigravity last. Each row has up and down buttons. Disabling every row leaves the status icon.
+The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Seven checkboxes control work hours, combined token usage, remaining Codex quota, the combined reset countdown/time percentage, total live TPS, Codex token usage, and Antigravity token usage. All seven are visible by default, with Antigravity last. Each row has up and down buttons. Disabling every row leaves the status icon.
 
-`storage.py` stores visibility as `status_bar_show_<field>` values and order as `status_bar_field_order` in `log/local_settings.sqlite3`. When a saved order is incomplete, missing fields appear at the end in their default order. A failed save restores the previous checkbox selection or order and displays an error.
+`storage.py` stores visibility as `status_bar_show_<field>` values and order as `status_bar_field_order` in `log/local_settings.sqlite3`. When a saved order predates the Codex token row, the new row appears immediately before Antigravity if it has a saved position. Other missing fields appear at the end in their default order. A failed save restores the previous checkbox selection or order and displays an error.
 
-`main.py` applies visibility and order to the latest status-data snapshot after a successful save. Each ten-minute refresh reads the daily combined and Antigravity totals in one query. The Antigravity total uses the event fingerprint prefix to identify its source independently of project names.
+`main.py` applies visibility and order to the latest status-data snapshot after a successful save. Each ten-minute refresh reads the daily combined and Antigravity totals in one query and calculates Codex usage as their difference. The Antigravity total uses the event fingerprint prefix to identify its source independently of project names.
 
 ## Visualization
 

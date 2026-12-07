@@ -31,7 +31,9 @@ _TOKEN_SCALE_STRENGTH_SETTING_KEY = "token_scale_strength"
 _TOKEN_RANGE_START_SETTING_KEY = "token_range_start"
 _TOKEN_RANGE_END_SETTING_KEY = "token_range_end"
 _ICLOUD_SYNC_ENABLED_SETTING_KEY = "icloud_sync_enabled"
-STATUS_BAR_FIELDS = ("work_hours", "tokens", "quota_remaining", "quota_reset", "tps", "antigravity_tokens")
+STATUS_BAR_FIELDS = (
+    "work_hours", "tokens", "quota_remaining", "quota_reset", "tps", "codex_tokens", "antigravity_tokens",
+)
 _STATUS_BAR_SETTING_PREFIX = "status_bar_show_"
 _STATUS_BAR_ORDER_SETTING_KEY = "status_bar_field_order"
 
@@ -260,6 +262,8 @@ def _store_local_settings(values):
 def get_status_bar_settings():
     settings = _load_local_settings()
     saved_order = settings.get(_STATUS_BAR_ORDER_SETTING_KEY, "").split(",")
+    if "codex_tokens" not in saved_order and "antigravity_tokens" in saved_order:
+        saved_order.insert(saved_order.index("antigravity_tokens"), "codex_tokens")
     order = tuple(dict.fromkeys(
         field for field in (*saved_order, *STATUS_BAR_FIELDS) if field in STATUS_BAR_FIELDS
     ))

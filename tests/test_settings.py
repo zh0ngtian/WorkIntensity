@@ -21,11 +21,19 @@ class StatusBarSettingsTest(unittest.TestCase):
         self.assertEqual(storage.get_status_bar_fields(), ("work_hours", "quota_reset"))
         self.assertTrue((self.root / storage._LOCAL_SETTINGS_DB_FILENAME).is_file())
 
-    def test_existing_selection_puts_the_new_field_last(self):
+    def test_existing_selection_uses_default_positions_for_token_fields(self):
         storage._store_local_settings({"status_bar_show_work_hours": 0, "status_bar_show_quota_reset": 0})
         self.assertEqual(storage.get_status_bar_settings(), (
-            storage.STATUS_BAR_FIELDS, ("tokens", "quota_remaining", "tps", "antigravity_tokens"),
+            storage.STATUS_BAR_FIELDS, ("tokens", "quota_remaining", "tps", "codex_tokens", "antigravity_tokens"),
         ))
+
+    def test_existing_custom_order_inserts_codex_before_antigravity(self):
+        storage._store_local_settings({
+            "status_bar_field_order": "tps,antigravity_tokens,tokens,work_hours,quota_reset,quota_remaining",
+            "status_bar_show_tokens": 0,
+        })
+        order = ("tps", "codex_tokens", "antigravity_tokens", "tokens", "work_hours", "quota_reset", "quota_remaining")
+        self.assertEqual(storage.get_status_bar_settings(), (order, tuple(field for field in order if field != "tokens")))
 
     def test_custom_order_persists_when_fields_are_hidden_and_restored(self):
         order = storage.STATUS_BAR_FIELDS[::-1]

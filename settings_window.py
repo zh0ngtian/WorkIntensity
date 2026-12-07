@@ -10,6 +10,7 @@ _FIELD_ROWS = (
     ("quota_remaining", "Codex 剩余额度百分比", "82%"),
     ("quota_reset", "额度重置倒计时与剩余时间百分比", "2d20h(40%)"),
     ("tps", "Codex 总输出 TPS", "32.0 TPS"),
+    ("codex_tokens", "今日 Codex Token 用量", "800"),
     ("antigravity_tokens", "今日 Antigravity Token 用量", "400"),
 )
 
@@ -24,7 +25,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         self._selected_fields = ()
         self._icloud_sync_enabled = False
         self._window = AppKit.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            ((0, 0), (600, 520)),
+            ((0, 0), (600, 558)),
             AppKit.NSWindowStyleMaskTitled | AppKit.NSWindowStyleMaskClosable,
             AppKit.NSBackingStoreBuffered,
             False,
@@ -34,10 +35,10 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         self._window.center()
         content = self._window.contentView()
 
-        heading = self._label("状态栏显示内容", (28, 467, 544, 26), 17)
+        heading = self._label("状态栏显示内容", (28, 505, 544, 26), 17)
         heading.setFont_(AppKit.NSFont.boldSystemFontOfSize_(17))
         content.addSubview_(heading)
-        content.addSubview_(self._label("勾选显示项目，用 ↑ ↓ 调整顺序，修改后立即生效。", (28, 439, 544, 22), 13, True))
+        content.addSubview_(self._label("勾选显示项目，用 ↑ ↓ 调整顺序，修改后立即生效。", (28, 477, 544, 22), 13, True))
 
         for field, title, example in _FIELD_ROWS:
             row = AppKit.NSView.alloc().initWithFrame_(((28, 0), (544, 28)))
@@ -89,7 +90,7 @@ class StatusBarSettingsWindow(AppKit.NSObject):
         self._field_order = order
         for index, field in enumerate(order):
             row, _, up_button, down_button = self._rows[field]
-            row.setFrameOrigin_((28, 388 - index * 38))
+            row.setFrameOrigin_((28, 426 - index * 38))
             up_button.setEnabled_(index > 0)
             down_button.setEnabled_(index < len(order) - 1)
         self._window.recalculateKeyViewLoop()

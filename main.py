@@ -49,9 +49,11 @@ def _build_status_parts(now, storage, format_token_count, get_quota_status):
     try:
         today_tokens, today_antigravity_tokens = storage.get_daily_token_totals(today)
         token_title = format_token_count(today_tokens)
+        codex_token_title = format_token_count(today_tokens - today_antigravity_tokens)
         antigravity_token_title = format_token_count(today_antigravity_tokens)
     except Exception:
         token_title = "--"
+        codex_token_title = "--"
         antigravity_token_title = "--"
 
     try:
@@ -66,6 +68,7 @@ def _build_status_parts(now, storage, format_token_count, get_quota_status):
         "quota_remaining": quota_remaining,
         "quota_reset": quota_reset,
         "tps": format_tps(None),
+        "codex_tokens": codex_token_title,
         "antigravity_tokens": antigravity_token_title,
     }
 
