@@ -59,16 +59,16 @@ python3 main.py
 
 ## 每日 token 用量计算方式
 
-Token 用量来自本地 JSONL 会话日志，按本地统计日（05:00 切换）和小时汇总。Codex 扫描范围如下，包含 `.jsonl.zst` 压缩日志。
+Token 用量来自本地 JSONL 会话日志，按本地统计日（05:00 切换）和小时汇总。菜单栏和图表沿用 Codex 的 `Token usage total` 口径，统计未缓存输入加输出。Codex 扫描范围如下，包含 `.jsonl.zst` 压缩日志。
 
 * `~/.codex/sessions`
 * `~/.codex/archived_sessions`
 
-Codex 用量来自 `event_msg.payload.type == "token_count"` 事件里的 `info.total_token_usage`。项目维度来自会话里的 `session_meta.payload.cwd`，显示时使用路径 basename。
+Codex 用量来自 `event_msg.payload.type == "token_count"` 事件。输入扣除 `cached_input_tokens` 后加输出，优先使用 `last_token_usage` 的单次用量，其他记录按 `total_token_usage` 的累计用量计算增量。项目维度来自会话里的 `session_meta.payload.cwd`，显示时使用路径 basename。
 
 如果 token 事件同时包含足够的 `last_token_usage` / `total_token_usage` 细项，程序会为该事件生成不依赖 timestamp 的内容指纹。这样 Codex fork 或 subagent replay 复制历史 `token_count` 事件时，重复历史用量会被折叠，只保留 fork 后新增的 token。
 
-Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli` 和 `~/.gemini/antigravity-ide`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入、缓存读取与输出 token，在项目占比中统一显示为 `Antigravity`。
+Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli` 和 `~/.gemini/antigravity-ide`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入 `input_tokens` 和输出 `output_tokens`，在项目占比中统一显示为 `Antigravity`。
 
 ## 数据存储与 iCloud 备份
 

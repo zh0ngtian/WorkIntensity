@@ -60,15 +60,15 @@ Token usage is local-only. The scanner recursively reads Codex logs in these dir
 - `~/.codex/sessions`
 - `~/.codex/archived_sessions`
 
-For each JSONL file, token events are `event_msg` entries whose payload has `type == "token_count"`. The displayed metric uses `payload.info.total_token_usage.total_tokens`.
+For each Codex JSONL file, token events are `event_msg` entries whose payload has `type == "token_count"`. The displayed metric matches the Codex session summary's token total. It adds output tokens to input tokens after subtracting cached input.
 
 Both `.jsonl` and `.jsonl.zst` files are included. Compressed history is streamed through the local `zstd` executable (PATH or the standard Homebrew locations), without extracting or changing source files. For compressed file states, `processed_size` is the on-disk compressed size; their `prefix_hash` covers the decompressed complete lines. Unchanged compressed snapshots reuse the cache, while changed snapshots trigger a full rebuild instead of attempting an incremental byte offset. Missing `zstd` or decompression failures abort refresh before replacing existing totals.
 
-Within each file, the value is cumulative. The aggregator counts the first total, then only positive deltas between consecutive totals. Duplicate totals are ignored. If the total drops, the new total starts a new sequence.
+The scanner uses changes in the cumulative displayed total to identify new usage. It prefers per-request `last_token_usage` when available, so inherited session totals and context estimates contribute only the request's actual counted tokens. Older records with only a combined count use `total_tokens` and subtract any available cached-input count.
 
 Project attribution comes from `session_meta.payload.cwd` when present, falling back to `turn_context.payload.cwd` or `unknown`.
 
-The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide`. It falls back to `transcript_full.jsonl` in the same directory. `PLANNER_RESPONSE` and `CHECKPOINT` rows contribute `input_tokens + cache_read_tokens + output_tokens` at `created_at`. The fingerprint covers the transcript prefix through that row, so a copied history is counted once. These counts enter the same hourly totals and the `Antigravity` group in the project chart.
+The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide`. It falls back to `transcript_full.jsonl` in the same directory. `PLANNER_RESPONSE` and `CHECKPOINT` rows contribute `input_tokens + output_tokens` at `created_at`. Antigravity records uncached input in `input_tokens` and cache reads in `cache_read_tokens`. The fingerprint covers the transcript prefix through that row, so a copied history is counted once. These counts enter the same hourly totals and the `Antigravity` group in the project chart.
 
 ## Codex Plan Limit Source
 
