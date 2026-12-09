@@ -271,7 +271,8 @@ def main():
         def _update_tps(self, _=None):
             self._tps_snapshot = self._tps_monitor.snapshot()
             self._apply_status_title()
-            rows = _tps_menu_rows(self._tps_snapshot)
+            rows = _tps_menu_rows(self._tps_snapshot) if "tps" in self._visible_fields else []
+            self.menu["tps_separator"]._menuitem.setHidden_(not rows)
             if list(self._tps_menu_items) != [key for key, _ in rows]:
                 for key in self._tps_menu_items:
                     del self.menu[key]
@@ -290,7 +291,7 @@ def main():
         def _on_status_settings_changed(self, fields, quota_reset_percent_only):
             self._visible_fields = fields
             self._quota_reset_percent_only = quota_reset_percent_only
-            self._apply_status_title()
+            self._update_tps()
 
         def _set_status_bar_title_font(self, title):
             try:

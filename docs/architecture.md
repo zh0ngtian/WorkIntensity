@@ -90,7 +90,7 @@ The total equals the sum of displayed conversation groups' smoothed rates. Execu
 
 ## Status Bar Preferences
 
-The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Seven checkboxes control work hours, combined token usage, remaining Codex quota, time until Codex quota resets, total live TPS, Codex token usage, and Antigravity token usage. The reset time row offers a countdown with the remaining time percentage or the percentage alone. All seven are visible by default, with Antigravity last. Drag a row by its handle to reorder it. Disabling every row leaves the status icon.
+The menu's “Setting” entry opens a reusable native AppKit window implemented in `settings_window.py`. Seven checkboxes control work hours, combined token usage, remaining Codex quota, time until Codex quota resets, total live TPS, Codex token usage, and Antigravity token usage. The TPS checkbox controls the title value and the conversation rows in the menu. The reset time row offers a countdown with the remaining time percentage or the percentage alone. All seven are visible by default, with Antigravity last. Drag a row by its handle to reorder it. Disabling every row leaves the status icon.
 
 `storage.py` stores visibility as `status_bar_show_<field>` values and order as `status_bar_field_order` in `log/local_settings.sqlite3`. When a saved order predates the Codex token row, the new row appears immediately before Antigravity if it has a saved position. Other missing fields appear at the end in their default order. A failed save restores the previous checkbox selection or order and displays an error.
 
