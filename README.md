@@ -68,7 +68,7 @@ Codex 用量来自 `event_msg.payload.type == "token_count"` 事件。输入扣�
 
 如果 token 事件同时包含足够的 `last_token_usage` / `total_token_usage` 细项，程序会为该事件生成不依赖 timestamp 的内容指纹。这样 Codex fork 或 subagent replay 复制历史 `token_count` 事件时，重复历史用量会被折叠，只保留 fork 后新增的 token。
 
-Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli` 和 `~/.gemini/antigravity-ide`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入 `input_tokens` 和输出 `output_tokens`，在项目占比中统一显示为 `Antigravity`。
+Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli`、`~/.gemini/antigravity-ide` 和 T3 Code 的本地目录 `~/.t3/userdata/providers/antigravity/*/antigravity-acp`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入 `input_tokens` 和输出 `output_tokens`，在项目占比中统一显示为 `Antigravity`。
 
 ## 数据存储与 iCloud 备份
 

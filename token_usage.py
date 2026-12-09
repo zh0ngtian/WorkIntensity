@@ -17,6 +17,7 @@ DEFAULT_CODEX_ROOTS = (
 DEFAULT_ANTIGRAVITY_ROOTS = tuple(
     Path.home() / ".gemini" / name for name in ("antigravity", "antigravity-cli", "antigravity-ide")
 )
+DEFAULT_T3_ANTIGRAVITY_ROOT = Path.home() / ".t3" / "userdata" / "providers" / "antigravity"
 CACHE_VERSION = f"token_usage_v11_codex_display_total_day_start_{DAY_START_HOUR}"
 ANTIGRAVITY_DEDUP_PREFIX = "antigravity:"
 _UNKNOWN_PROJECT = "unknown"
@@ -36,9 +37,13 @@ def iter_jsonl_file_records(roots=None):
         if path.name.endswith((".jsonl", ".jsonl.zst"))
     }
     if roots is None:
+        antigravity_roots = (
+            *DEFAULT_ANTIGRAVITY_ROOTS,
+            *DEFAULT_T3_ANTIGRAVITY_ROOT.glob("*/antigravity-acp"),
+        )
         paths.update(
             path
-            for root in DEFAULT_ANTIGRAVITY_ROOTS
+            for root in antigravity_roots
             for path in root.glob("brain/*/.system_generated/logs/transcript*.jsonl")
             if path.name in _ANTIGRAVITY_TRANSCRIPTS and path.is_file()
         )

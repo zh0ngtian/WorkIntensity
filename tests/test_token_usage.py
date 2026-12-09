@@ -407,6 +407,10 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
         self.root = Path(self.tmp.name) / "codex"
         self.root.mkdir()
         self.log_dir = Path(self.tmp.name) / "log"
+        self.t3_antigravity_root = Path(self.tmp.name) / "t3-antigravity"
+        t3_root = patch.object(token_usage, "DEFAULT_T3_ANTIGRAVITY_ROOT", self.t3_antigravity_root)
+        t3_root.start()
+        self.addCleanup(t3_root.stop)
 
         self.old_values = {
             "_LOG_DIR": storage._LOG_DIR,
@@ -540,6 +544,20 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
         with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=(desktop,)):
             self.assertEqual(storage.get_daily_token_totals("2026-05-16"), (25, 13))
             self.assertEqual(storage.get_daily_token_totals("2026-05-17"), (0, 0))
+
+    def test_new_t3_antigravity_profile_is_counted_on_refresh(self):
+        timestamp = "2026-05-16T06:00:00"
+        day = "2026-05-16"
+        (self.root / "session.jsonl").write_text(_token_count_line(timestamp, 12) + "\n", encoding="utf-8")
+        with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=()):
+            self.assertEqual(storage.get_daily_token_totals(day), (12, 0))
+            transcript = self.t3_antigravity_root / (
+                "instance/antigravity-acp/brain/session/.system_generated/logs/transcript.jsonl"
+            )
+            transcript.parent.mkdir(parents=True)
+            transcript.write_text(_antigravity_step(timestamp), encoding="utf-8")
+            with patch.object(token_usage, "aggregate_hourly_token_usage", side_effect=AssertionError("full rebuild")):
+                self.assertEqual(storage.get_daily_token_totals(day), (25, 13))
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd is required")
     def test_compression_preserves_history_and_plain_appends_stay_incremental(self):

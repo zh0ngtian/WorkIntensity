@@ -68,7 +68,7 @@ The scanner uses changes in the cumulative displayed total to identify new usage
 
 Project attribution comes from `session_meta.payload.cwd` when present, falling back to `turn_context.payload.cwd` or `unknown`.
 
-The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` and `~/.gemini/antigravity-ide`. It falls back to `transcript_full.jsonl` in the same directory. `PLANNER_RESPONSE` and `CHECKPOINT` rows contribute `input_tokens + output_tokens` at `created_at`. Antigravity records uncached input in `input_tokens` and cache reads in `cache_read_tokens`. The fingerprint covers the transcript prefix through that row, so a copied history is counted once. These counts enter the same hourly totals and the `Antigravity` group in the project chart.
+The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli`, `~/.gemini/antigravity-ide`, and T3 Code's local `~/.t3/userdata/providers/antigravity/*/antigravity-acp` directories. It falls back to `transcript_full.jsonl` in the same directory. `PLANNER_RESPONSE` and `CHECKPOINT` rows contribute `input_tokens + output_tokens` at `created_at`. Antigravity records uncached input in `input_tokens` and cache reads in `cache_read_tokens`. The fingerprint covers the transcript prefix through that row, so a copied history is counted once. These counts enter the same hourly totals and the `Antigravity` group in the project chart.
 
 ## Codex Plan Limit Source
 
