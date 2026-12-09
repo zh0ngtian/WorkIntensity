@@ -18,7 +18,7 @@ DEFAULT_ANTIGRAVITY_ROOTS = tuple(
     Path.home() / ".gemini" / name for name in ("antigravity", "antigravity-cli", "antigravity-ide")
 )
 DEFAULT_T3_ANTIGRAVITY_ROOT = Path.home() / ".t3" / "userdata" / "providers" / "antigravity"
-CACHE_VERSION = f"token_usage_v11_codex_display_total_day_start_{DAY_START_HOUR}"
+CACHE_VERSION = f"token_usage_v12_including_cached_input_day_start_{DAY_START_HOUR}"
 ANTIGRAVITY_DEDUP_PREFIX = "antigravity:"
 _UNKNOWN_PROJECT = "unknown"
 _ANTIGRAVITY_TRANSCRIPTS = ("transcript.jsonl", "transcript_full.jsonl")
@@ -126,20 +126,6 @@ def _json_int(obj, key):
     return value
 
 
-def _codex_cached_input(usage):
-    key = "cached_input_tokens" if "cached_input_tokens" in usage else "cache_read_input_tokens"
-    return max(0, _json_int(usage, key))
-
-
-def _codex_display_total(usage):
-    cached_input = _codex_cached_input(usage)
-    input_tokens = usage.get("input_tokens")
-    output_tokens = usage.get("output_tokens")
-    if type(input_tokens) is int and type(output_tokens) is int:
-        return max(0, input_tokens - cached_input) + max(0, output_tokens)
-    return max(0, _json_int(usage, "total_tokens") - cached_input)
-
-
 def _has_component_usage_detail(usage):
     return any(
         key in usage and isinstance(usage.get(key), int) and not isinstance(usage.get(key), bool)
@@ -170,7 +156,7 @@ def _codex_token_dedup_key(info, fallback_model):
     if not isinstance(model, str) or not model:
         model = fallback_model or ""
 
-    cached_input = _codex_cached_input(usage)
+    cached_input = _json_int(usage, "cached_input_tokens") + _json_int(usage, "cache_read_input_tokens")
     reasoning_output = _json_int(usage, "reasoning_output_tokens")
     input_tokens = max(0, _json_int(usage, "input_tokens") - cached_input)
     output_tokens = max(0, _json_int(usage, "output_tokens") - reasoning_output)
@@ -305,7 +291,7 @@ def scan_token_file(
                         continue
                     timestamp = obj.get("created_at")
                     delta = sum(
-                        max(0, _json_int(obj, key)) for key in ("input_tokens", "output_tokens")
+                        max(0, _json_int(obj, key)) for key in ("input_tokens", "cache_read_tokens", "output_tokens")
                     )
                     dedup_key = ANTIGRAVITY_DEDUP_PREFIX + digest.hexdigest()[:32]
                     event_project = project
@@ -325,19 +311,19 @@ def scan_token_file(
                     if event is None:
                         continue
 
-                    timestamp, raw_total, dedup_key, event_project = event
-                    info = payload["info"]
-                    display_total = _codex_display_total(info["total_token_usage"])
-                    if previous_total is None or display_total < previous_total:
-                        delta = display_total
+                    timestamp, total_tokens, dedup_key, event_project = event
+                    if previous_total is None or total_tokens < previous_total:
+                        delta = total_tokens
                     else:
-                        delta = display_total - previous_total
-                    previous_total = display_total
+                        delta = total_tokens - previous_total
+                    previous_total = total_tokens
 
-                    last_usage = info.get("last_token_usage")
+                    last_usage = payload["info"].get("last_token_usage")
                     last_tokens = last_usage.get("total_tokens") if isinstance(last_usage, dict) else None
-                    if delta > 0 and isinstance(last_tokens, int) and not isinstance(last_tokens, bool) and 0 <= last_tokens <= raw_total:
-                        delta = _codex_display_total(last_usage)
+                    if delta > 0 and isinstance(last_tokens, int) and not isinstance(last_tokens, bool) and 0 <= last_tokens <= total_tokens:
+                        delta = last_tokens
+                        if last_usage.get("input_tokens") == 0 and last_usage.get("output_tokens") == 0:
+                            delta = 0
 
                 if delta <= 0:
                     continue

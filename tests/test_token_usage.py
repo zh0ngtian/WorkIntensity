@@ -451,7 +451,7 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
         )
         return path
 
-    def test_codex_counts_uncached_input_and_output_across_refreshes(self):
+    def test_codex_counts_cached_input_once_across_refreshes(self):
         day = "2026-05-16"
         path = self.root / "usage.jsonl"
         first = {"input_tokens": 100, "cached_input_tokens": 80, "output_tokens": 10, "reasoning_output_tokens": 7}
@@ -461,7 +461,7 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             encoding="utf-8",
         )
         usage = storage.get_token_usage_by_date_range(day, day, roots=[self.root])
-        self.assertEqual(usage[day], [0, 30] + [0] * 22)
+        self.assertEqual(usage[day], [0, 110] + [0] * 22)
 
         with path.open("a", encoding="utf-8") as file:
             file.write(_token_count_line(
@@ -473,7 +473,7 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
         with patch.object(token_usage, "aggregate_hourly_token_usage", side_effect=AssertionError("full rebuild")):
             usage = storage.get_token_usage_by_date_range(day, day, roots=[self.root])
 
-        self.assertEqual(usage[day], [0, 30, 0, 50] + [0] * 20)
+        self.assertEqual(usage[day], [0, 110, 110, 110] + [0] * 20)
 
     def test_antigravity_transcripts_join_codex_usage_and_refresh_incrementally(self):
         desktop = Path(self.tmp.name) / "antigravity"
@@ -497,8 +497,8 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
 
         with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=(desktop, cli)):
             usage = storage.get_token_usage_by_date_range("2026-05-15", "2026-05-16")
-            self.assertEqual(usage["2026-05-15"], [0] * 23 + [13])
-            self.assertEqual(usage["2026-05-16"], [25] + [0] * 23)
+            self.assertEqual(usage["2026-05-15"], [0] * 23 + [33])
+            self.assertEqual(usage["2026-05-16"], [45] + [0] * 23)
 
             next_step = _antigravity_step(after, step_index=3)
             for transcript in (compact, cli_full):
@@ -508,9 +508,9 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
                 usage = storage.get_token_usage_by_date_range("2026-05-16", "2026-05-16")
                 projects = storage.get_token_project_usage_by_date_range("2026-05-16", "2026-05-16")
 
-        self.assertEqual(usage["2026-05-16"], [51] + [0] * 23)
+        self.assertEqual(usage["2026-05-16"], [111] + [0] * 23)
         self.assertEqual(projects["2026-05-16"], [
-            {"project": "Antigravity", "tokens": 39},
+            {"project": "Antigravity", "tokens": 99},
             {"project": "cache-project", "tokens": 12},
         ])
 
@@ -530,7 +530,7 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             original.unlink()
             usage = storage.get_token_usage_by_date_range("2026-05-16", "2026-05-16")
 
-        self.assertEqual(usage["2026-05-16"][1], 18)
+        self.assertEqual(usage["2026-05-16"][1], 38)
 
     def test_daily_token_totals_identify_antigravity_by_source(self):
         desktop = Path(self.tmp.name) / "antigravity"
@@ -542,7 +542,7 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             _session_meta_line("/tmp/Antigravity") + "\n" + _token_count_line(timestamp, 12) + "\n", encoding="utf-8",
         )
         with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=(desktop,)):
-            self.assertEqual(storage.get_daily_token_totals("2026-05-16"), (25, 13))
+            self.assertEqual(storage.get_daily_token_totals("2026-05-16"), (45, 33))
             self.assertEqual(storage.get_daily_token_totals("2026-05-17"), (0, 0))
 
     def test_new_t3_antigravity_profile_is_counted_on_refresh(self):
@@ -557,7 +557,7 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             transcript.parent.mkdir(parents=True)
             transcript.write_text(_antigravity_step(timestamp), encoding="utf-8")
             with patch.object(token_usage, "aggregate_hourly_token_usage", side_effect=AssertionError("full rebuild")):
-                self.assertEqual(storage.get_daily_token_totals(day), (25, 13))
+                self.assertEqual(storage.get_daily_token_totals(day), (45, 33))
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd is required")
     def test_compression_preserves_history_and_plain_appends_stay_incremental(self):
