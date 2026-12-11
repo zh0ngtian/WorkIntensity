@@ -3,10 +3,12 @@ import re
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import token_usage
-from day_boundary import DAY_START_HOUR, reporting_date
+from day_boundary import DAY_START_HOUR, reporting_date, reporting_hour
 
 
 _DB_LOCK = threading.Lock()
@@ -14,6 +16,7 @@ _LOCAL_SETTINGS_LOCK = threading.Lock()
 _DB_CONN = None
 _LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "log")
 _DB_PATH = os.path.join(_LOG_DIR, "work_intensity.sqlite3")
+_T3_STATE_DB_PATH = Path.home() / ".t3" / "userdata" / "statev2.sqlite"
 _LOCAL_SETTINGS_DB_FILENAME = "local_settings.sqlite3"
 _ICLOUD_ROOT_DIR = os.path.join(os.path.expanduser("~"), "Library", "Mobile Documents", "com~apple~CloudDocs")
 _ICLOUD_BACKUP_DIR = os.path.join(_ICLOUD_ROOT_DIR, "WorkIntensity")
@@ -27,6 +30,7 @@ _LAST_ICLOUD_BACKUP_AT = 0.0
 _TOKEN_USAGE_FINGERPRINT_KEY = "token_usage_fingerprint"
 _TOKEN_USAGE_VERSION_KEY = "token_usage_cache_version"
 _TOKEN_USAGE_TOTALS_CHECKSUM_KEY = "token_usage_totals_checksum"
+_T3_ANTIGRAVITY_EVENT_PREFIX = token_usage.ANTIGRAVITY_DEDUP_PREFIX + "t3:"
 _TOKEN_SCALE_STRENGTH_SETTING_KEY = "token_scale_strength"
 _TOKEN_RANGE_START_SETTING_KEY = "token_range_start"
 _TOKEN_RANGE_END_SETTING_KEY = "token_range_end"
@@ -491,6 +495,7 @@ def _replace_token_usage_cache(
     project_daily_totals,
     deduped_events,
     file_states,
+    include_t3,
 ):
     try:
         conn.execute("BEGIN")
@@ -571,6 +576,8 @@ def _replace_token_usage_cache(
             """,
             (_TOKEN_USAGE_VERSION_KEY, token_usage.CACHE_VERSION),
         )
+        if include_t3:
+            _apply_t3_antigravity_token_usage(conn)
         _store_token_usage_totals_checksum(conn)
         conn.execute("COMMIT")
     except Exception:
@@ -686,7 +693,79 @@ def _full_refresh_token_usage_cache(conn, roots):
             aggregated["project_daily_totals"],
             aggregated["deduped_events"],
             aggregated["file_states"],
+            include_t3=roots is None,
         )
+
+
+def _apply_t3_antigravity_token_usage(conn):
+    turns = None
+    if _T3_STATE_DB_PATH.is_file():
+        try:
+            with closing(sqlite3.connect(_T3_STATE_DB_PATH.as_uri() + "?mode=ro", uri=True, timeout=1)) as source:
+                turns = source.execute(
+                    """
+                    SELECT turns.provider_turn_id, turns.completed_at,
+                        json_extract(threads.payload_json, '$.nativeThreadRef.nativeId'),
+                        json_extract(turns.payload_json, '$.turnTokenUsage.inputTokens') +
+                        json_extract(turns.payload_json, '$.turnTokenUsage.outputTokens')
+                    FROM orchestration_v2_projection_provider_turns AS turns
+                    JOIN orchestration_v2_projection_provider_threads AS threads
+                        ON threads.provider_thread_id = turns.provider_thread_id
+                    WHERE threads.provider = 'antigravity' AND turns.completed_at IS NOT NULL
+                        AND json_extract(turns.payload_json, '$.turnTokenUsage.usageStatus') = 'complete'
+                    """
+                ).fetchall()
+        except sqlite3.Error:
+            pass
+
+    previous = {
+        event[4]: event for event in conn.execute(
+            """
+            SELECT timestamp_us, day, hour, delta, dedup_key, project
+            FROM token_usage_dedup_event WHERE dedup_key GLOB ?
+            """,
+            (_T3_ANTIGRAVITY_EVENT_PREFIX + "*",),
+        )
+    }
+    if not turns and not previous:
+        return False
+    native_ids = {
+        Path(path).parents[2].name
+        for (path,) in conn.execute(
+            "SELECT path FROM token_usage_file_state WHERE project = 'Antigravity' AND processed_size > 0"
+        )
+        if token_usage.is_antigravity_transcript(path)
+    }
+    if turns is None:
+        # Preserve the last read of T3 while it is unavailable, except where a transcript has taken over.
+        events = {
+            key: event for key, event in previous.items()
+            if key.removeprefix(_T3_ANTIGRAVITY_EVENT_PREFIX).partition(":")[0] not in native_ids
+        }
+    else:
+        events = {}
+        for turn_id, completed_at, native_id, total in turns:
+            if not native_id or native_id in native_ids or not isinstance(total, int) or total <= 0:
+                continue
+            timestamp = token_usage._parse_local_timestamp(completed_at)
+            if timestamp is None:
+                continue
+            key = f"{_T3_ANTIGRAVITY_EVENT_PREFIX}{native_id}:{turn_id}"
+            events[key] = (
+                int(timestamp.timestamp() * 1_000_000), reporting_date(timestamp).isoformat(),
+                reporting_hour(timestamp), total, key, "Antigravity",
+            )
+
+    changed = {key for key in previous.keys() | events.keys() if previous.get(key) != events.get(key)}
+    for key in changed:
+        if key in previous:
+            _, day, hour, delta, _, project = previous[key]
+            _adjust_hourly_token_total(conn, day, hour, -delta)
+            _adjust_project_token_total(conn, day, project, -delta)
+            conn.execute("DELETE FROM token_usage_dedup_event WHERE dedup_key = ?", (key,))
+        if key in events:
+            _apply_incremental_token_event(conn, events[key])
+    return bool(changed)
 
 
 def refresh_token_usage_cache_if_needed(roots=None, force=False):
@@ -701,11 +780,23 @@ def refresh_token_usage_cache_if_needed(roots=None, force=False):
             (_TOKEN_USAGE_VERSION_KEY,),
         ).fetchone()
         version_matches = version_row is not None and version_row[0] == token_usage.CACHE_VERSION
-        if not force and version_matches and cached_fingerprint == fingerprint:
+        jsonl_unchanged = not force and version_matches and cached_fingerprint == fingerprint
+        if not jsonl_unchanged:
+            file_states = _load_token_usage_file_states(conn)
+            cached_totals_checksum = _get_token_usage_totals_checksum(conn)
+            totals_checksum_matches = cached_totals_checksum == _calculate_token_usage_totals_checksum(conn)
+
+    if jsonl_unchanged:
+        if roots is not None:
             return False
-        file_states = _load_token_usage_file_states(conn)
-        cached_totals_checksum = _get_token_usage_totals_checksum(conn)
-        totals_checksum_matches = cached_totals_checksum == _calculate_token_usage_totals_checksum(conn)
+        with _DB_LOCK, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            t3_changed = _apply_t3_antigravity_token_usage(conn)
+            if t3_changed:
+                _store_token_usage_totals_checksum(conn)
+        if t3_changed:
+            sync_to_icloud()
+        return t3_changed
 
     if force or not version_matches or not file_states or not totals_checksum_matches:
         _full_refresh_token_usage_cache(conn, roots)
@@ -860,6 +951,7 @@ def refresh_token_usage_cache_if_needed(roots=None, force=False):
                 """,
                 (_TOKEN_USAGE_FINGERPRINT_KEY, fingerprint),
             )
+            t3_changed = roots is None and _apply_t3_antigravity_token_usage(conn)
             _store_token_usage_totals_checksum(conn)
             conn.execute("COMMIT")
     except Exception:
@@ -867,9 +959,9 @@ def refresh_token_usage_cache_if_needed(roots=None, force=False):
             conn.execute("ROLLBACK")
         raise
 
-    if updates:
+    if updates or t3_changed:
         sync_to_icloud()
-    return bool(updates)
+    return bool(updates) or t3_changed
 
 
 def get_daily_token_totals(value):

@@ -22,6 +22,7 @@ Use the local venv for verification:
 ## Boundaries
 
 - Do not fetch remote token data. Read Codex session logs from `~/.codex/sessions` and `~/.codex/archived_sessions`, and Antigravity transcripts from the local `~/.gemini` Antigravity directories and `~/.t3/userdata/providers/antigravity/*/antigravity-acp`.
+- For T3 Code Antigravity sessions without a transcript, use the completed turn totals in the local `~/.t3/userdata/statev2.sqlite` through `storage.py` in read-only mode.
 - Keep `token_usage.py` free of UI and SQLite concerns; it should only scan JSONL files and aggregate totals.
 - Keep SQLite cache schema and iCloud backup behavior in `storage.py`.
 - Avoid changing existing `log/` contents or user activity data during tests; tests should use temporary directories/databases.

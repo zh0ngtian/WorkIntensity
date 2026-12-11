@@ -70,6 +70,8 @@ Codex 用量来自 `event_msg.payload.type == "token_count"` 事件。优先使�
 
 Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli`、`~/.gemini/antigravity-ide` 和 T3 Code 的本地目录 `~/.t3/userdata/providers/antigravity/*/antigravity-acp`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入 `input_tokens`、缓存读取 `cache_read_tokens` 和输出 `output_tokens`，在项目占比中统一显示为 `Antigravity`。
 
+对于缺少原生会话日志的 T3 Code Antigravity 会话，程序从本机 `~/.t3/userdata/statev2.sqlite` 读取完整的轮次用量，按完成时间归档。T3 Code 的轮次输入已包含缓存读取，汇总时直接加输出。
+
 ## 数据存储与 iCloud 备份
 
 程序使用 SQLite 存储活动数据，本地数据库文件位于 `log/work_intensity.sqlite3`。

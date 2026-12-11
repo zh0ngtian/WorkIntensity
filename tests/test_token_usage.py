@@ -411,6 +411,10 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
         t3_root = patch.object(token_usage, "DEFAULT_T3_ANTIGRAVITY_ROOT", self.t3_antigravity_root)
         t3_root.start()
         self.addCleanup(t3_root.stop)
+        self.t3_state_db = Path(self.tmp.name) / "t3-state.sqlite"
+        t3_state = patch.object(storage, "_T3_STATE_DB_PATH", self.t3_state_db)
+        t3_state.start()
+        self.addCleanup(t3_state.stop)
 
         self.old_values = {
             "_LOG_DIR": storage._LOG_DIR,
@@ -557,6 +561,49 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             transcript.parent.mkdir(parents=True)
             transcript.write_text(_antigravity_step(timestamp), encoding="utf-8")
             with patch.object(token_usage, "aggregate_hourly_token_usage", side_effect=AssertionError("full rebuild")):
+                self.assertEqual(storage.get_daily_token_totals(day), (45, 33))
+
+    def test_t3_turn_usage_fills_in_until_its_antigravity_transcript_is_available(self):
+        day = "2026-05-16"
+        timestamp = day + "T06:00:00"
+        (self.root / "session.jsonl").write_text(_token_count_line(timestamp, 12) + "\n", encoding="utf-8")
+        with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=()):
+            self.assertEqual(storage.get_daily_token_totals(day), (12, 0))
+            source = sqlite3.connect(self.t3_state_db)
+            try:
+                source.executescript("""
+                    CREATE TABLE orchestration_v2_projection_provider_threads (
+                        provider_thread_id TEXT PRIMARY KEY, provider TEXT, payload_json TEXT
+                    );
+                    CREATE TABLE orchestration_v2_projection_provider_turns (
+                        provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, completed_at TEXT, payload_json TEXT
+                    );
+                """)
+                source.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?)", (
+                    "thread", "antigravity", json.dumps({"nativeThreadRef": {"nativeId": "native-session"}}),
+                ))
+                source.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?, ?, ?)", (
+                    "turn", "thread", timestamp, json.dumps({"turnTokenUsage": {
+                        "usageStatus": "complete", "inputTokens": 20, "cachedInputTokens": 15, "outputTokens": 5,
+                    }}),
+                ))
+                source.commit()
+            finally:
+                source.close()
+
+            with patch.object(token_usage, "aggregate_hourly_token_usage", side_effect=AssertionError("full rebuild")):
+                self.assertEqual(storage.get_daily_token_totals(day), (37, 25))
+                self.assertEqual(storage.get_daily_token_totals(day), (37, 25))
+                self.assertEqual(storage.get_token_usage_by_date_range(day, day)[day][1], 37)
+                self.assertIn({"project": "Antigravity", "tokens": 25},
+                              storage.get_token_project_usage_by_date_range(day, day, refresh=False)[day])
+
+                self.t3_state_db.rename(self.t3_state_db.with_suffix(".unavailable"))
+                transcript = self.t3_antigravity_root / (
+                    "instance/antigravity-acp/brain/native-session/.system_generated/logs/transcript.jsonl"
+                )
+                transcript.parent.mkdir(parents=True)
+                transcript.write_text(_antigravity_step(timestamp), encoding="utf-8")
                 self.assertEqual(storage.get_daily_token_totals(day), (45, 33))
 
     @unittest.skipUnless(shutil.which("zstd"), "zstd is required")
