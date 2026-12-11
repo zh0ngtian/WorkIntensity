@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 from datetime import datetime
+from threading import Thread
 
 from codex_tps import format_tps
 from day_boundary import reporting_date
@@ -177,6 +178,7 @@ def _detach_from_terminal_if_possible():
 
 def main():
     import rumps
+    from PyObjCTools import AppHelper
 
     import codex_quota
     from codex_tps import CodexTpsMonitor
@@ -197,6 +199,8 @@ def main():
             self._tps_monitor = CodexTpsMonitor()
             self._tps_snapshot = self._tps_monitor.snapshot()
             self._tps_menu_items = {}
+            self._status_parts = {"work_hours": "0.0h"}
+            self._status_refreshing = False
             self.menu["tps_separator"] = None
             self._set_status_bar_symbol_icon()
             self._update_status_title()
@@ -254,12 +258,23 @@ def main():
                 return
 
         def _update_status_title(self, _=None):
-            self._status_parts = _build_status_parts(
+            if self._status_refreshing:
+                return
+            self._status_refreshing = True
+            Thread(target=self._refresh_status_parts, daemon=True).start()
+
+        def _refresh_status_parts(self):
+            parts = _build_status_parts(
                 datetime.now(),
                 storage,
                 plot.format_token_count,
                 codex_quota.fetch_quota_status,
             )
+            AppHelper.callAfter(self._set_status_parts, parts)
+
+        def _set_status_parts(self, parts):
+            self._status_parts = parts
+            self._status_refreshing = False
             self._apply_status_title()
 
         def _apply_status_title(self):

@@ -20,6 +20,7 @@ DEFAULT_ANTIGRAVITY_ROOTS = tuple(
 DEFAULT_T3_ANTIGRAVITY_ROOT = Path.home() / ".t3" / "userdata" / "providers" / "antigravity"
 CACHE_VERSION = f"token_usage_v12_including_cached_input_day_start_{DAY_START_HOUR}"
 ANTIGRAVITY_DEDUP_PREFIX = "antigravity:"
+REPORTING_TIMEZONE = None
 _UNKNOWN_PROJECT = "unknown"
 _ANTIGRAVITY_TRANSCRIPTS = ("transcript.jsonl", "transcript_full.jsonl")
 
@@ -83,11 +84,13 @@ def _parse_local_timestamp(value):
         return None
     try:
         if value.endswith("Z"):
-            return datetime.fromisoformat(value[:-1] + "+00:00").astimezone()
+            value = value[:-1] + "+00:00"
         parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
-    return parsed.astimezone() if parsed.tzinfo is not None else parsed
+    if parsed.tzinfo is not None or REPORTING_TIMEZONE is not None:
+        return parsed.astimezone(REPORTING_TIMEZONE)
+    return parsed
 
 
 def _project_name_from_cwd(value):

@@ -1,14 +1,17 @@
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import remote_token_usage
 import storage
 import token_usage
 
@@ -401,9 +404,70 @@ class TokenUsageAggregationTest(unittest.TestCase):
             self.assertEqual(sum(hourly_totals.values()), 100)
 
 
+class RemoteTokenSummaryTest(unittest.TestCase):
+    def test_bundle_uses_mac_day_boundary_and_keeps_only_new_usage_from_mirrored_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sessions = root / ".codex" / "sessions"
+            sessions.mkdir(parents=True)
+            mirror = root / "mirror"
+            mirror.mkdir()
+            shared = (
+                _session_meta_line("/tmp/shared-project") + "\n"
+                + _detailed_token_count_line("2026-05-16T20:58:00Z", 100, 100, 100) + "\n"
+            )
+            (mirror / "session.jsonl").write_text(shared, encoding="utf-8")
+            (sessions / "session.jsonl").write_text(
+                shared
+                + _detailed_token_count_line("2026-05-16T20:59:59Z", 170, 170, 70) + "\n"
+                + _detailed_token_count_line("2026-05-16T21:00:00Z", 250, 250, 80) + "\n",
+                encoding="utf-8",
+            )
+            transcript_dir = root / ".gemini" / "antigravity" / "brain" / "id" / ".system_generated" / "logs"
+            transcript_dir.mkdir(parents=True)
+            (transcript_dir / "transcript.jsonl").write_text(
+                _antigravity_step("2026-05-16T21:00:00"), encoding="utf-8",
+            )
+
+            run = subprocess.run
+
+            def run_bundle(command, **kwargs):
+                self.assertIn("devbox_sg", command)
+                return run([sys.executable, "-c", """
+import os
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ["TZ"] = "UTC"
+time.tzset()
+with patch.object(Path, "home", return_value=Path(sys.argv[1])):
+    exec(sys.argv[2])
+""", str(root), shlex.split(command[-1])[0]], **kwargs)
+
+            with (
+                patch.object(remote_token_usage, "_LOCAL_MIRROR", mirror),
+                patch.object(subprocess, "run", side_effect=run_bundle),
+                patch.dict(os.environ, {"TZ": "Asia/Shanghai"}),
+            ):
+                summary = remote_token_usage._fetch_summary(remote_token_usage._timezone_data())
+
+        self.assertCountEqual(summary["hourly"], [["2026-05-16", 23, 70], ["2026-05-17", 0, 113]])
+        self.assertCountEqual(summary["projects"], [
+            ["2026-05-16", "shared-project", 70],
+            ["2026-05-17", "shared-project", 80],
+            ["2026-05-17", "Antigravity", 33],
+        ])
+        self.assertEqual(summary["antigravity"], [["2026-05-17", 33]])
+
+
 class StorageTokenUsageCacheTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        remote = patch.object(remote_token_usage, "_fetch_summary", return_value={"hourly": [], "projects": [], "antigravity": []})
+        self.fetch_remote = remote.start()
+        self.addCleanup(remote.stop)
         self.root = Path(self.tmp.name) / "codex"
         self.root.mkdir()
         self.log_dir = Path(self.tmp.name) / "log"
@@ -535,6 +599,40 @@ class StorageTokenUsageCacheTest(unittest.TestCase):
             usage = storage.get_token_usage_by_date_range("2026-05-16", "2026-05-16")
 
         self.assertEqual(usage["2026-05-16"][1], 38)
+
+    def test_remote_summary_merges_into_daily_hourly_and_project_views_and_survives_timeout(self):
+        day = "2026-05-16"
+        session = self.root / "session.jsonl"
+        session.write_text(
+            _session_meta_line("/tmp/shared-project") + "\n"
+            + _token_count_line(day + "T06:00:00", 100) + "\n",
+            encoding="utf-8",
+        )
+        self.fetch_remote.return_value = {
+            "hourly": [[day, 1, 80]],
+            "projects": [[day, "shared-project", 50], [day, "Antigravity", 30]],
+            "antigravity": [[day, 30]],
+        }
+        with patch.multiple(token_usage, DEFAULT_CODEX_ROOTS=(self.root,), DEFAULT_ANTIGRAVITY_ROOTS=()):
+            self.assertEqual(storage.get_daily_token_totals(day), (180, 30))
+            self.assertEqual(storage.get_token_usage_by_date_range(day, day)[day][1], 180)
+            self.assertEqual(storage.get_token_project_usage_by_date_range(day, day, refresh=False)[day], [
+                {"project": "shared-project", "tokens": 150},
+                {"project": "Antigravity", "tokens": 30},
+            ])
+            self.assertEqual(storage.get_token_usage_by_date_range(day, day, roots=[self.root])[day][1], 100)
+            self.fetch_remote.assert_called_once()
+
+            os.utime(self.log_dir / "devbox_sg_token_usage.json", (0, 0))
+            self.fetch_remote.side_effect = subprocess.TimeoutExpired("ssh", 45)
+            with session.open("a", encoding="utf-8") as file:
+                file.write(_token_count_line(day + "T06:01:00", 120) + "\n")
+            self.assertEqual(storage.get_daily_token_totals(day), (200, 30))
+            self.assertEqual(storage.get_token_usage_by_date_range(day, day, refresh=False)[day][1], 200)
+
+            self.fetch_remote.side_effect = None
+            self.fetch_remote.return_value = {"hourly": [], "projects": [], "antigravity": []}
+            self.assertEqual(storage.get_daily_token_totals(day), (120, 0))
 
     def test_daily_token_totals_identify_antigravity_by_source(self):
         desktop = Path(self.tmp.name) / "antigravity"

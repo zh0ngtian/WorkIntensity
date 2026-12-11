@@ -1,6 +1,6 @@
 # Work Intensity Architecture
 
-WorkIntensity is a macOS status bar app that estimates local activity time and visualizes it with local Codex and Antigravity token usage. It also reads Codex plan limits through the local Codex app-server process.
+WorkIntensity is a macOS status bar app that estimates local activity time and visualizes it with Codex and Antigravity token usage from the Mac and `devbox_sg`. It also reads Codex plan limits through the local Codex app-server process.
 
 ## Runtime Flow
 
@@ -8,8 +8,9 @@ WorkIntensity is a macOS status bar app that estimates local activity time and v
 2. `record.py` listens for mouse, keyboard, and meeting-detection activity.
 3. `storage.py` writes activity into SQLite as deduplicated 36-second blocks.
 4. `token_usage.py` scans local Codex and Antigravity JSONL files and aggregates token usage by reporting day/hour and reporting day/project.
-5. `codex_quota.py` asks `codex app-server` for the current Codex rate-limit bucket.
-6. `plot.py` reads the cached activity/token data and renders `log/work_intensity.html` from `plot_template.html`.
+5. `remote_token_usage.py` runs the same collector on `devbox_sg` over SSH and caches the resulting totals on the Mac.
+6. `codex_quota.py` asks `codex app-server` for the current Codex rate-limit bucket.
+7. `plot.py` reads cached activity and the combined token totals, then renders `log/work_intensity.html` from `plot_template.html`.
 
 `day_boundary.py` defines the shared reporting day: local 05:00 inclusive to next-day 05:00 exclusive, labeled with its starting date. Times before 05:00 belong to the preceding date, including for weekday/week placement. Status titles and plots use that reporting date; quota countdowns and event timestamps retain real time.
 
@@ -55,7 +56,7 @@ Date/string query arguments name a reporting date; datetime arguments are mapped
 
 ## Token Usage Source
 
-Token usage is local-only. The scanner recursively reads Codex logs in these directories.
+The scanner recursively reads Codex logs in these directories on each source machine.
 
 - `~/.codex/sessions`
 - `~/.codex/archived_sessions`
@@ -70,7 +71,9 @@ Project attribution comes from `session_meta.payload.cwd` when present, falling 
 
 The scanner also reads `brain/<conversation-id>/.system_generated/logs/transcript.jsonl` under `~/.gemini/antigravity`, `~/.gemini/antigravity-cli`, `~/.gemini/antigravity-ide`, and T3 Code's local `~/.t3/userdata/providers/antigravity/*/antigravity-acp` directories. It falls back to `transcript_full.jsonl` in the same directory. `PLANNER_RESPONSE` and `CHECKPOINT` rows contribute `input_tokens + cache_read_tokens + output_tokens` at `created_at`. Antigravity records uncached input in `input_tokens` and cache reads in `cache_read_tokens`. The fingerprint covers the transcript prefix through that row, so a copied history is counted once. These counts enter the same hourly totals and the `Antigravity` group in the project chart.
 
-For T3 Code Antigravity conversations without a native transcript, `storage.py` reads complete turn usage from the local `~/.t3/userdata/statev2.sqlite` in read-only mode. Each turn contributes `inputTokens + outputTokens` at its completion time. The input counter already includes cache reads. A turn ID keeps repeated refreshes idempotent. If a transcript becomes available, its usage replaces the fallback for that conversation.
+For T3 Code Antigravity conversations without a native transcript, `storage.py` reads complete turn usage from `~/.t3/userdata/statev2.sqlite` in read-only mode. Each turn contributes `inputTokens + outputTokens` at its completion time. The input counter already includes cache reads. A turn ID keeps repeated refreshes idempotent. If a transcript becomes available, its usage replaces the fallback for that conversation.
+
+The SSH collector uses time zone data from the Mac and the shared 05:00 reporting boundary. It reuses the SQLite scanner cache under `~/.cache/workintensity` on `devbox_sg`. The request includes usage fingerprints from the Mac's imported `kaboo-remote/devbox` Codex mirror so the collector can subtract matching events. The response contains hourly totals, daily project totals, and daily Antigravity totals. `storage.py` adds those totals to its local queries. The last successful response is stored in `log/devbox_sg_token_usage.json` for use during SSH failures.
 
 ## Codex Plan Limit Source
 

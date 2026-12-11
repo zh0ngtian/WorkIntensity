@@ -59,7 +59,7 @@ python3 main.py
 
 ## 每日 token 用量计算方式
 
-Token 用量来自本地 JSONL 会话日志，按本地统计日（05:00 切换）和小时汇总。菜单栏和图表统计全部输入和输出，缓存读取计入输入用量。Codex 扫描范围如下，包含 `.jsonl.zst` 压缩日志。
+Token 用量按 Mac 本地统计日（05:00 切换）和小时汇总。菜单栏和图表统计全部输入和输出，缓存读取计入输入用量。Codex 扫描范围如下，包含 `.jsonl.zst` 压缩日志。
 
 * `~/.codex/sessions`
 * `~/.codex/archived_sessions`
@@ -70,7 +70,11 @@ Codex 用量来自 `event_msg.payload.type == "token_count"` 事件。优先使�
 
 Antigravity 会话来自 `~/.gemini/antigravity`、`~/.gemini/antigravity-cli`、`~/.gemini/antigravity-ide` 和 T3 Code 的本地目录 `~/.t3/userdata/providers/antigravity/*/antigravity-acp`。每个会话优先读取 `brain/<会话 ID>/.system_generated/logs/transcript.jsonl`，缺少时读取同目录的 `transcript_full.jsonl`。模型回复和上下文压缩步骤按 `created_at` 归档，累加未缓存输入 `input_tokens`、缓存读取 `cache_read_tokens` 和输出 `output_tokens`，在项目占比中统一显示为 `Antigravity`。
 
-对于缺少原生会话日志的 T3 Code Antigravity 会话，程序从本机 `~/.t3/userdata/statev2.sqlite` 读取完整的轮次用量，按完成时间归档。T3 Code 的轮次输入已包含缓存读取，汇总时直接加输出。
+对于缺少原生会话日志的 T3 Code Antigravity 会话，程序从会话所在机器的 `~/.t3/userdata/statev2.sqlite` 读取完整的轮次用量，按完成时间归档。T3 Code 的轮次输入已包含缓存读取，汇总时直接加输出。
+
+状态栏定时刷新和打开 Plot 时也会通过 SSH 查询 `devbox_sg`。远端用同一套规则统计 Codex 和 Antigravity，并发回小时、项目和每日 Antigravity 汇总。程序通过事件指纹去除本机 `~/.codex/archived_sessions/kaboo-remote/devbox` 镜像里已计入的 Codex 用量。远端需要可非交互登录的 SSH 和 `python3`，读取压缩日志时需要 `zstd`。
+
+远端增量缓存保存在 `~/.cache/workintensity/token_usage.sqlite3`。本机保留最近一次成功的远端汇总，SSH 查询失败时继续用它计算菜单栏和图表。
 
 ## 数据存储与 iCloud 备份
 
@@ -90,7 +94,7 @@ token 小时聚合结果和按天/项目聚合结果会缓存在同一个 SQLite
 
 菜单栏通过官方 `codex app-server` 的 `account/rateLimits/read` 接口读取 Codex 主额度桶，默认显示剩余额度百分比、重置倒计时和按 7 天窗口计算的剩余时间百分比，例如 `82% · 2d20h(40%)`。剩余时间选择「仅百分比」时显示为 `82% · 40%`。额度与工时、token 用量共用同一个 10 分钟刷新周期。查询失败时，两种样式分别显示 `--% · --` 和 `--% · --%`。
 
-该功能要求已使用 ChatGPT 账号登录 Codex。程序优先使用 PATH 中的 `codex` 命令，否则使用 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 中客户端自带的命令。套餐余量读取不改变每日 token 用量的本地统计方式。
+该功能要求已使用 ChatGPT 账号登录 Codex。程序优先使用 PATH 中的 `codex` 命令，否则使用 `/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex` 中客户端自带的命令。
 
 ## Codex 实时 TPS
 
@@ -108,7 +112,7 @@ token 小时聚合结果和按天/项目聚合结果会缓存在同一个 SQLite
 
 ```bash
 python3 -m unittest
-python3 -c "import ast, pathlib; [ast.parse(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['main.py','record.py','storage.py','plot.py','token_usage.py','codex_quota.py','codex_tps.py','day_boundary.py','settings_window.py']]"
+python3 -c "import ast, pathlib; [ast.parse(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['main.py','record.py','storage.py','plot.py','token_usage.py','remote_token_usage.py','codex_quota.py','codex_tps.py','day_boundary.py','settings_window.py']]"
 ```
 
 更多数据流与表结构见 [`docs/architecture.md`](docs/architecture.md)。

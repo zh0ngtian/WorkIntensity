@@ -7,6 +7,7 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import remote_token_usage
 import token_usage
 from day_boundary import DAY_START_HOUR, reporting_date, reporting_hour
 
@@ -967,9 +968,10 @@ def refresh_token_usage_cache_if_needed(roots=None, force=False):
 def get_daily_token_totals(value):
     day = _date_to_day_key(value)
     refresh_token_usage_cache_if_needed()
+    remote = remote_token_usage.get_summary(_LOG_DIR)
     conn = get_connection()
     with _DB_LOCK:
-        return conn.execute(
+        total, antigravity = conn.execute(
             """
             SELECT
                 (SELECT COALESCE(SUM(total_tokens), 0) FROM token_usage_hourly WHERE day = ?),
@@ -977,6 +979,10 @@ def get_daily_token_totals(value):
             """,
             (day, day, token_usage.ANTIGRAVITY_DEDUP_PREFIX + "*"),
         ).fetchone()
+    return (
+        total + sum(tokens for remote_day, _, tokens in remote["hourly"] if remote_day == day),
+        antigravity + sum(tokens for remote_day, tokens in remote["antigravity"] if remote_day == day),
+    )
 
 
 def get_token_usage_by_date_range(start_value, end_value, roots=None, refresh=True):
@@ -996,6 +1002,8 @@ def get_token_usage_by_date_range(start_value, end_value, roots=None, refresh=Tr
             """,
             (start_day, end_day),
         ).fetchall()
+    if roots is None:
+        rows.extend(remote_token_usage.get_summary(_LOG_DIR, refresh=refresh)["hourly"])
 
     usage_by_day = {}
     current_day = _normalize_date(start_value)
@@ -1006,7 +1014,7 @@ def get_token_usage_by_date_range(start_value, end_value, roots=None, refresh=Tr
 
     for day, hour, total_tokens in rows:
         if day in usage_by_day and 0 <= hour < 24:
-            usage_by_day[day][hour] = int(total_tokens or 0)
+            usage_by_day[day][hour] += int(total_tokens or 0)
     return usage_by_day
 
 
@@ -1023,27 +1031,30 @@ def get_token_project_usage_by_date_range(start_value, end_value, roots=None, re
             SELECT day, project, total_tokens
             FROM token_usage_project_daily
             WHERE day >= ? AND day <= ?
-            ORDER BY day ASC, total_tokens DESC, project ASC
             """,
             (start_day, end_day),
         ).fetchall()
+    if roots is None:
+        rows.extend(remote_token_usage.get_summary(_LOG_DIR, refresh=refresh)["projects"])
 
-    usage_by_day = {}
+    totals_by_day = {}
     current_day = _normalize_date(start_value)
     final_day = _normalize_date(end_value)
     while current_day <= final_day:
-        usage_by_day[_date_to_day_key(current_day)] = []
+        totals_by_day[_date_to_day_key(current_day)] = {}
         current_day = date.fromordinal(current_day.toordinal() + 1)
 
     for day, project, total_tokens in rows:
-        if day in usage_by_day:
-            usage_by_day[day].append(
-                {
-                    "project": project,
-                    "tokens": int(total_tokens or 0),
-                }
-            )
-    return usage_by_day
+        if day in totals_by_day:
+            projects = totals_by_day[day]
+            projects[project] = projects.get(project, 0) + int(total_tokens or 0)
+    return {
+        day: [
+            {"project": project, "tokens": total}
+            for project, total in sorted(projects.items(), key=lambda row: (-row[1], row[0]))
+        ]
+        for day, projects in totals_by_day.items()
+    }
 
 
 def import_all_legacy_logs():
